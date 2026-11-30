@@ -15,6 +15,15 @@
 export const HYDROMETER_ERROR_MESSAGE =
   '⚠️ Leitura inválida. O valor informado não pode ser menor que a leitura anterior deste hidrômetro.'
 
+/** Mensagem oficial incluindo o valor mínimo permitido para o poço informado. */
+export function hydrometerMinimumMessage(minValue: number | null | undefined): string {
+  if (minValue === null || minValue === undefined || isNaN(minValue)) {
+    return HYDROMETER_ERROR_MESSAGE
+  }
+  const formatted = minValue.toLocaleString('pt-BR', { maximumFractionDigits: 3 })
+  return `${HYDROMETER_ERROR_MESSAGE} Valor mínimo permitido: ${formatted}.`
+}
+
 /**
  * Converte valor de hidrômetro (string, number, etc.) para número decimal suportando formatos:
  * - PT-BR com milhar: "1.250,50" -> 1250.50
@@ -113,7 +122,7 @@ export function validateHydrometerReadings(
     if (mVal !== null && aVal !== null && aVal < mVal) {
       return {
         valid: false,
-        message: HYDROMETER_ERROR_MESSAGE,
+        message: hydrometerMinimumMessage(mVal),
         failedWell: row.well,
         currentValue: aVal,
         previousValue: mVal,
@@ -143,7 +152,7 @@ export function validateHydrometerReadings(
     if (curM !== null && curM < baseline) {
       return {
         valid: false,
-        message: HYDROMETER_ERROR_MESSAGE,
+        message: hydrometerMinimumMessage(baseline),
         failedWell: curRow.well,
         currentValue: curM,
         previousValue: baseline,
@@ -153,7 +162,7 @@ export function validateHydrometerReadings(
     if (curA !== null && curA < baseline) {
       return {
         valid: false,
-        message: HYDROMETER_ERROR_MESSAGE,
+        message: hydrometerMinimumMessage(baseline),
         failedWell: curRow.well,
         currentValue: curA,
         previousValue: baseline,

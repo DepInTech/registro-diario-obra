@@ -72,6 +72,7 @@ import {
   validateHydrometerReadings,
   getLatestReadingsMap,
   HYDROMETER_ERROR_MESSAGE,
+  hydrometerMinimumMessage,
 } from '@/lib/hydrometerValidator'
 import {
   FIELD_SHEET_RETURN_OPTIONS,
@@ -247,10 +248,10 @@ export function FieldSpreadsheets({ query }: { query: string }) {
                 id: rec.id,
                 number: rec.number || undefined,
                 projectId: rec.project,
-                projectName: proj?.name || 'Recuperação Ambiental Lote A',
-                clientName: client?.name || 'Petrobras — Refinaria Sul',
-                contractCode: contract?.code || 'CT-EPA-2025-017',
-                date: rec.date ? rec.date.slice(0, 10) : '2025-05-28',
+                projectName: proj?.name || '',
+                clientName: client?.name || '',
+                contractCode: contract?.code || '',
+                date: rec.date ? rec.date.slice(0, 10) : '',
                 area: rec.area || '',
                 operator: rec.operator,
                 operatorName: parsedSnapshot?.technician_name || op?.name || '',
@@ -544,10 +545,13 @@ export function FieldSpreadsheets({ query }: { query: string }) {
   }
 
   const openNew = async () => {
-    let initialProjectId = '6699p05pm2uv1x2'
-    let initialProjectName = 'Recuperação Ambiental Lote A'
-    let initialClientName = 'Petrobras — Refinaria Sul'
-    let initialContractCode = 'CT-EPA-2025-017'
+    // Sem projeto/cliente/contrato fixos no código: a ficha nova herda o projeto
+    // do contexto real (ficha base do Admin, projeto atribuído ao técnico ou o
+    // primeiro projeto ativo) — nunca um ID/nome hardcoded.
+    let initialProjectId = ''
+    let initialProjectName = ''
+    let initialClientName = ''
+    let initialContractCode = ''
     let baseSheetField: any = undefined
 
     try {
@@ -636,16 +640,13 @@ export function FieldSpreadsheets({ query }: { query: string }) {
             autopump: '',
           }))
         } else {
-          initialExtractionData = [
-            { well: 'PR-01', morning: '', afternoon: '', pump: '', autopump: '' },
-            { well: 'PR-02', morning: '', afternoon: '', pump: '', autopump: '' },
-          ]
+          // Sem fallback fixo de poços (PR-01/PR-02): os poços vêm EXCLUSIVAMENTE
+          // da config da área/ficha base; sem config, a tabela inicia vazia para
+          // o Técnico adicionar os poços reais da área.
+          initialExtractionData = []
         }
       } catch (e) {
-        initialExtractionData = [
-          { well: 'PR-01', morning: '', afternoon: '', pump: '', autopump: '' },
-          { well: 'PR-02', morning: '', afternoon: '', pump: '', autopump: '' },
-        ]
+        initialExtractionData = []
       }
     }
 
@@ -720,7 +721,9 @@ export function FieldSpreadsheets({ query }: { query: string }) {
         : {}
 
     const inheritedDate = baseSheetField?.date || baseFilled.date || nowIso.slice(0, 10)
-    const inheritedWeather = baseSheetField?.weather || baseFilled.weather || 'Ensolarado'
+    // Clima sem default fixo: herda da ficha base do Admin; sem ficha base, fica
+    // vazio para escolha explícita (nada de "Ensolarado" hardcoded).
+    const inheritedWeather = baseSheetField?.weather || baseFilled.weather || ''
     const inheritedPluviometer =
       baseSheetField?.pluviometer !== undefined &&
       baseSheetField?.pluviometer !== null &&
@@ -2150,7 +2153,7 @@ function FieldFullEditor({
           if (morningNum !== null && enteredNum < morningNum) {
             toast({
               title: '⚠️ Leitura inválida',
-              description: HYDROMETER_ERROR_MESSAGE,
+              description: hydrometerMinimumMessage(morningNum),
               variant: 'destructive',
             })
           }
@@ -2168,7 +2171,7 @@ function FieldFullEditor({
               if (baseline !== undefined && enteredNum < baseline) {
                 toast({
                   title: '⚠️ Leitura inválida',
-                  description: HYDROMETER_ERROR_MESSAGE,
+                  description: hydrometerMinimumMessage(baseline),
                   variant: 'destructive',
                 })
               }
@@ -2298,7 +2301,7 @@ function FieldFullEditor({
       if (!hydrometerCheck.valid) {
         toast({
           title: '⚠️ Leitura inválida',
-          description: HYDROMETER_ERROR_MESSAGE,
+          description: hydrometerCheck.message || HYDROMETER_ERROR_MESSAGE,
           variant: 'destructive',
         })
         return

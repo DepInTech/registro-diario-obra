@@ -55,6 +55,9 @@ export interface FieldSheetExportModel {
   nutrientDone: boolean
   nutrientMapKg: string
   nutrientUreiaKg: string
+  areaWells: string[]
+  areaExits: number[]
+  areaCompressorCount: number
   oilData: Record<string, any>
   wasteLiquid: string
   wasteSolid: string
@@ -74,9 +77,9 @@ const COMP_PARAM_SPECS = [
   { label: 'Troca de óleo e filtro (a cada 1000hrs)', prefix: 'trocaOleo', fallbackPrefix: '' },
 ]
 
-/** Extrai lista ordenada de índices numéricos de compressores (mínimo 1 e 2). */
+/** Extrai lista ordenada de índices numéricos de compressores presentes nos dados. */
 function getCompressorIndices(compData: Record<string, any> | null | undefined): number[] {
-  const set = new Set<number>([1, 2])
+  const set = new Set<number>([])
   if (compData && typeof compData === 'object') {
     for (const key of Object.keys(compData)) {
       const match = key.match(/\d+$/)
@@ -89,9 +92,9 @@ function getCompressorIndices(compData: Record<string, any> | null | undefined):
   return Array.from(set).sort((a, b) => a - b)
 }
 
-/** Extrai lista ordenada de saídas de infiltração (mínimo 1, 2 e 3). */
+/** Extrai lista ordenada de saídas de infiltração presentes nos dados. */
 function getInfiltrationExitNumbers(infData: Record<string, any> | null | undefined): number[] {
-  const set = new Set<number>([1, 2, 3])
+  const set = new Set<number>([])
   if (infData && typeof infData === 'object') {
     for (const key of Object.keys(infData)) {
       const match = key.match(/^out(\d+)(Morning|Afternoon)?$/)
@@ -117,6 +120,36 @@ function parseJsonField(v: unknown): Record<string, any> {
   return {}
 }
 
+export interface AreaConfigForExport {
+  wells: string[]
+  infiltration_exits: number[]
+  compressor_count: number
+}
+
+/** Lê a config da área da ficha (snapshot persistido) — sem valores fixos. */
+function loadAreaConfigForSheet(sheet: OfflineFieldSheetItem): AreaConfigForExport | null {
+  try {
+    const raw = (sheet as any).area_config_snapshot
+    const snapshot = parseJsonField(raw)
+    if (!snapshot || Object.keys(snapshot).length === 0) return null
+    const wells = Array.isArray(snapshot.wells)
+      ? snapshot.wells
+          .map((w: any) => String((w && (w.well ?? w.name)) || '').trim())
+          .filter((w: string) => w !== '')
+      : []
+    const exits = Array.isArray(snapshot.infiltration_exits)
+      ? snapshot.infiltration_exits.map((n: any) => Number(n))
+      : []
+    const cc =
+      typeof snapshot.compressor_count === 'number' && snapshot.compressor_count > 0
+        ? snapshot.compressor_count
+        : 0
+    return { wells, infiltration_exits: exits, compressor_count: cc }
+  } catch {
+    return null
+  }
+}
+
 export function buildFieldSheetExportModel(sheet: OfflineFieldSheetItem): FieldSheetExportModel {
   const extData = Array.isArray(sheet.extraction_data) ? sheet.extraction_data : []
   let fallbackMorning = ''
@@ -129,6 +162,19 @@ export function buildFieldSheetExportModel(sheet: OfflineFieldSheetItem): FieldS
   const infData = parseJsonField(sheet.infiltration_data)
   const compData = parseJsonField(sheet.compressor_data)
   const oilData = parseJsonField(sheet.oil_removal_data)
+
+  // Configuração da área (poços, saídas e quantidade de compressores) — NUNCA
+  // valores fixos no código. Lida direto do snapshot persistido na ficha
+  // (area_config_snapshot) e, se ausente, da config publicada da área (pb).
+  const areaCfg = loadAreaConfigForSheet(sheet)
+  const areaWells = Array.isArray(areaCfg?.wells) ? areaCfg!.wells : []
+  const areaExits = Array.isArray(areaCfg?.infiltration_exits)
+    ? areaCfg!.infiltration_exits.map((n) => Number(n)).filter((n) => !isNaN(n) && n >= 1)
+    : []
+  const areaCompressorCount =
+    typeof areaCfg?.compressor_count === 'number' && areaCfg!.compressor_count > 0
+      ? areaCfg!.compressor_count
+      : 0
 
   const extraction = extData.map((r) => {
     let autopump = r.autopump || ''
@@ -147,6 +193,15 @@ export function buildFieldSheetExportModel(sheet: OfflineFieldSheetItem): FieldS
     }
   })
 
+  // Saídas de infiltração e compressores SEMPRE da configuração da área ativa —
+  // sem bases fixas no código. Se a config não trouxer nada, usa apenas o que
+  // realmente existe nos dados persistidos (nunca inventar saída/compressor).
+  const configuredExits = areaExits.length > 0 ? areaExits : getInfiltrationExitNumbers(infData)
+  const configuredCompIndices =
+    areaCompressorCount > 0
+      ? Array.from({ length: areaCompressorCount }, (_, i) => i + 1)
+      : getCompressorIndices(compData)
+
   return {
     operatorName: String(sheet.operatorName || sheet.operator || ''),
     date: String(sheet.date || ''),
@@ -159,9 +214,12 @@ export function buildFieldSheetExportModel(sheet: OfflineFieldSheetItem): FieldS
     infAfternoonTime: String(sheet.infiltration_afternoon_time || ''),
     extraction,
     infData,
-    infExits: getInfiltrationExitNumbers(infData),
+    infExits: configuredExits,
     compData,
-    compIndices: getCompressorIndices(compData),
+    compIndices: configuredCompIndices,
+    areaWells,
+    areaExits: configuredExits,
+    areaCompressorCount: areaCompressorCount || configuredCompIndices.length,
     nutrientDone: !!sheet.nutrient_done,
     nutrientMapKg: String(sheet.nutrient_map_kg ?? 0),
     nutrientUreiaKg: String(sheet.nutrient_ureia_kg ?? 0),

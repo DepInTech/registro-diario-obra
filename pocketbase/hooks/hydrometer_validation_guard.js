@@ -63,7 +63,9 @@ onRecordCreateRequest((e) => {
             const aVal = parseNum(row.afternoon)
             if (mVal !== null && aVal !== null && aVal < mVal) {
               throw new BadRequestError(
-                '⚠️ Leitura inválida. O valor informado não pode ser menor que a leitura anterior deste hidrômetro.',
+                '⚠️ Leitura inválida. O valor informado não pode ser menor que a leitura anterior deste hidrômetro. Valor mínimo permitido: ' +
+                  String(mVal) +
+                  '.',
               )
             }
           }
@@ -157,12 +159,16 @@ onRecordCreateRequest((e) => {
 
               if (curM !== null && curM < baseline) {
                 throw new BadRequestError(
-                  '⚠️ Leitura inválida. O valor informado não pode ser menor que a leitura anterior deste hidrômetro.',
+                  '⚠️ Leitura inválida. O valor informado não pode ser menor que a leitura anterior deste hidrômetro. Valor mínimo permitido: ' +
+                    String(baseline) +
+                    '.',
                 )
               }
               if (curA !== null && curA < baseline) {
                 throw new BadRequestError(
-                  '⚠️ Leitura inválida. O valor informado não pode ser menor que a leitura anterior deste hidrômetro.',
+                  '⚠️ Leitura inválida. O valor informado não pode ser menor que a leitura anterior deste hidrômetro. Valor mínimo permitido: ' +
+                    String(baseline) +
+                    '.',
                 )
               }
             }
