@@ -113,9 +113,11 @@ function serializeAreaList(list: string[]): string {
     .join(', ')
 }
 
-/** Extrai lista ordenada de índices numéricos de compressores presentes em compressor_data (mínimo 1 e 2) */
+/** Extrai lista ordenada de índices numéricos de compressores presentes em compressor_data.
+ *  SEM base fixa [1,2]: a seção segue EXCLUSIVAMENTE a config da área ativa
+ *  (activeCompressorIndices) e os compressores realmente existentes nos dados. */
 function getCompressorIndices(compData: Record<string, any> | null | undefined): number[] {
-  const set = new Set<number>([1, 2])
+  const set = new Set<number>([])
   if (compData && typeof compData === 'object') {
     for (const key of Object.keys(compData)) {
       const match = key.match(/\d+$/)
@@ -1595,21 +1597,12 @@ function FieldFullEditor({
   const [extraCompCount, setExtraCompCount] = useState<number>(0)
   const [extraInfExitCount, setExtraInfExitCount] = useState<number>(0)
 
-  const activeCompressorIndices = useMemo(() => {
-    const list = getCompressorIndices(formData.compressor_data)
-    const maxInMap = list.length > 0 ? Math.max(...list) : 2
-    const totalMax = Math.max(2, maxInMap, extraCompCount)
-    const result: number[] = []
-    for (let i = 1; i <= totalMax; i++) {
-      result.push(i)
-    }
-    return result
-  }, [formData.compressor_data, extraCompCount])
-
   const handleAddCompressor = () => {
+    // activeCompressorIndices vive abaixo do hook useAreaConfigPreset (usa o
+    // preset da área; declaração adiante — capturado por closure no clique).
     const nextIdx = Math.max(
-      3,
-      (activeCompressorIndices[activeCompressorIndices.length - 1] || 2) + 1,
+      1,
+      (activeCompressorIndices[activeCompressorIndices.length - 1] || 0) + 1,
     )
     setExtraCompCount(nextIdx)
     const currentComp = { ...(formData.compressor_data || {}) }
@@ -1632,8 +1625,8 @@ function FieldFullEditor({
       return
     }
     const nextExit = Math.max(
-      4,
-      (activeInfiltrationExitNumbers[activeInfiltrationExitNumbers.length - 1] || 3) + 1,
+      1,
+      (activeInfiltrationExitNumbers[activeInfiltrationExitNumbers.length - 1] || 0) + 1,
     )
     setExtraInfExitCount(nextExit)
     const currentInf = { ...(formData.infiltration_data || {}) }
@@ -1985,6 +1978,24 @@ function FieldFullEditor({
   )
     ? (areaConfigSnapshot!.presetFields.infiltration_exits as unknown[]).length
     : 0
+
+  // Compressores dinâmicos — a seção SEGUE exclusivamente a configuração da área
+  // ativa (compressor_count do preset), sem base fixa [1,2] no código:
+  // - Com área configurada: exibe EXATAMENTE 1..compressor_count (+ extras da sessão
+  //   e os realmente presentes nos dados). Trocar de área substitui a lista.
+  // - Sem área configurada: apenas os compressores realmente presentes nos dados
+  //   persistidos ou adicionados nesta sessão pelo botão "Adicionar Compressor".
+  const activeCompressorIndices = useMemo(() => {
+    const list = getCompressorIndices(formData.compressor_data)
+    const maxInMap = list.length > 0 ? Math.max(...list) : 0
+    const presetCount = Number(areaConfigSnapshot?.presetFields?.compressor_count) || 0
+    const totalMax = Math.max(maxInMap, extraCompCount, presetCount)
+    const result: number[] = []
+    for (let i = 1; i <= totalMax; i++) {
+      result.push(i)
+    }
+    return result
+  }, [formData.compressor_data, extraCompCount, areaConfigSnapshot])
 
   const isFieldLockedByAdmin = (field: string) => {
     if (isAdmin) return false
@@ -3248,12 +3259,14 @@ function FieldFullEditor({
             <label className="epa-label">CLIMA</label>
             {isFieldLockedByAdmin('weather') ? (
               <div className="mt-1 flex items-center px-3 py-2 rounded-lg bg-slate-100 text-slate-800 text-xs font-semibold border border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 min-h-[42px] cursor-not-allowed select-none">
-                <span>{formData.weather || 'Ensolarado'}</span>
+                {/* Clima é dado: vazio = não preenchido, sem fallback fixo. */}
+                <span>{formData.weather || '—'}</span>
               </div>
             ) : (
               (() => {
                 const fixedChoices = ['Ensolarado', 'Chuvoso', 'Instável']
-                const rawWeather = formData.weather ?? 'Ensolarado'
+                // Sem valor preenchido: começa vazio (escolha explícita), sem fallback.
+                const rawWeather = formData.weather ?? ''
                 const isOtherText =
                   rawWeather === 'Outros' ||
                   (rawWeather !== '' && !fixedChoices.includes(rawWeather))

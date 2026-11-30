@@ -414,7 +414,8 @@ function clearStalePresetValues(
   }
   // Poços: as linhas são do preset anterior quando nome do poço e cada leitura são
   // iguais aos do preset OU estão vazias. Se for esse o caso, a lista inteira é
-  // trocada pelos poços da nova área (ou volta ao padrão PR-01/PR-02 se ela não tiver).
+  // trocada pelos poços da nova área (SEM poços configurados nela, a tabela fica
+  // vazia — nenhum poço padrão PR-01/PR-02 fixo no código).
   // Se o Técnico digitou leitura diferente do preset, as linhas são preservadas.
   const POSITIONAL_COLS = ['morning', 'afternoon', 'pump', 'autopump'] as const
   const prevWells = parsePresetJsonList(prevPreset.wells)
@@ -440,10 +441,7 @@ function clearStalePresetValues(
               pump: String(w.pump ?? ''),
               autopump: String(w.autopump ?? ''),
             }))
-          : [
-              { well: 'PR-01', morning: '', afternoon: '', pump: '', autopump: '' },
-              { well: 'PR-02', morning: '', afternoon: '', pump: '', autopump: '' },
-            ]
+          : []
     }
   }
   // Saídas de infiltração dinâmicas: mesmo critério (valor intacto do preset antigo)
