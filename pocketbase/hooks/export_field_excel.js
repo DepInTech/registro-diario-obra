@@ -46,6 +46,18 @@ routerAdd('GET', '/backend/v1/epa/export/field/{id}', (e) => {
       return new Uint8Array(out)
     }
 
+    // Logo oficial do Grupo EPA — o MESMO PNG usado nas exportações locais e no
+    // PDF, lido diretamente dos assets do projeto no servidor (padrão já usado
+    // pelo hook export_rdo_pdf.js). Se o arquivo não existir, o .xlsx sai sem
+    // a imagem, mas íntegro (hasLogo=false remove os XMLs de drawing).
+    let logoBytes = null
+    try {
+      const logoFile = $os.readFile('src/assets/logo-epa-3e647.png')
+      if (logoFile && logoFile.length > 0) logoBytes = new Uint8Array(logoFile)
+    } catch (_) {
+      logoBytes = null
+    }
+
     const crcTable = []
     for (let n = 0; n < 256; n++) {
       let cc = n
@@ -255,7 +267,7 @@ routerAdd('GET', '/backend/v1/epa/export/field/{id}', (e) => {
       rowsXmlParts.push(x)
     }
 
-    // Cabeçalho institucional (tons neutros; a logo oficial está nas exportações locais/PDF)
+    // Cabeçalho institucional (tons neutros; a logo oficial vai como imagem âncora)
     addRow([{ v: 'GRUPO EPA — A Engenharia Protegendo o Ambiente', s: 1 }])
     addRow([{ v: 'CONTROLE OPERACIONAL DIÁRIO DE REMEDIAÇÃO', s: 2 }])
     addRow([{ v: `Planilha de Campo — registro ${id}`, s: 6 }])
@@ -377,14 +389,23 @@ routerAdd('GET', '/backend/v1/epa/export/field/{id}', (e) => {
       },
     ])
 
+    // ---------- XMLs do pacote ----------
+    const hasLogo = logoBytes !== null && logoBytes.length > 0
+
     const sheetXml =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"' +
+      (hasLogo
+        ? ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+        : '') +
+      '>' +
       '<sheetViews><sheetView workbookViewId="0"><pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
       '<cols><col min="1" max="1" width="26" customWidth="1"/><col min="2" max="10" width="20" customWidth="1"/></cols>' +
       '<sheetData>' +
       rowsXmlParts.join('') +
-      '</sheetData></worksheet>'
+      '</sheetData>' +
+      (hasLogo ? '<drawing r:id="rId1"/>' : '') +
+      '</worksheet>'
 
     const stylesXml =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -438,24 +459,65 @@ routerAdd('GET', '/backend/v1/epa/export/field/{id}', (e) => {
       '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
       '</Relationships>'
 
+    // drawing (mesma técnica do gerador local src/lib/xlsxWriter.ts)
+    const drawingXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" ' +
+      'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<xdr:oneCellAnchor>' +
+      '<xdr:from><xdr:col>0</xdr:col><xdr:colOff>38100</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>19050</xdr:rowOff></xdr:from>' +
+      '<xdr:ext cx="1905000" cy="546100"/>' +
+      '<xdr:pic>' +
+      '<xdr:nvPicPr><xdr:cNvPr id="2" name="Logo Grupo EPA" descr="Grupo EPA"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>' +
+      '<xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>' +
+      '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>' +
+      '</xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>'
+
+    const sheetRels =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>' +
+      '</Relationships>'
+
+    const drawingRels =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/>' +
+      '</Relationships>'
+
     const contentTypes =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
       '<Default Extension="xml" ContentType="application/xml"/>' +
+      (hasLogo ? '<Default Extension="png" ContentType="image/png"/>' : '') +
       '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
       '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
       '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      (hasLogo
+        ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>'
+        : '') +
       '</Types>'
 
-    const xlsxBytes = zipStored([
+    const entries = [
       { name: '[Content_Types].xml', data: utf8Bytes(contentTypes) },
       { name: '_rels/.rels', data: utf8Bytes(rootRels) },
       { name: 'xl/workbook.xml', data: utf8Bytes(workbookXml) },
       { name: 'xl/_rels/workbook.xml.rels', data: utf8Bytes(workbookRels) },
       { name: 'xl/styles.xml', data: utf8Bytes(stylesXml) },
       { name: 'xl/worksheets/sheet1.xml', data: utf8Bytes(sheetXml) },
-    ])
+    ]
+    if (hasLogo) {
+      entries.push(
+        { name: 'xl/worksheets/_rels/sheet1.xml.rels', data: utf8Bytes(sheetRels) },
+        { name: 'xl/drawings/drawing1.xml', data: utf8Bytes(drawingXml) },
+        { name: 'xl/drawings/_rels/drawing1.xml.rels', data: utf8Bytes(drawingRels) },
+        { name: 'xl/media/image1.png', data: logoBytes },
+      )
+    }
+
+    const xlsxBytes = zipStored(entries)
 
     const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
     let b64 = ''
