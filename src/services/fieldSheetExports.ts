@@ -254,6 +254,22 @@ export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem): string {
   const colSpan = Math.max(5, 1 + m.compIndices.length)
   const title = `${EXPORT_TITLE} — Planilha ${m.sheetNumber}${m.date ? ` · ${m.date}` : ''}`
 
+  // ------------------------------------------------------------------
+  // Compressão automática para UMA ÚNICA página A4 paisagem:
+  // estima a altura total do conteúdo (linhas fixas + linhas dinâmicas de
+  // extração/infiltração) e calcula uma escala única aplicada via var(--s)
+  // a fontes, paddings, margens e logo. Nada é cortado ou excluído — só
+  // comprimido. Piso de 0.55 garante legibilidade mínima.
+  // ------------------------------------------------------------------
+  const FIXED_ROWS = 36 // meta + cabeçalhos de seção/thead + parâmetros fixos
+  const ROW_PX = 22 // altura média por linha na escala 1
+  const FIXED_PX = 180 // cabeçalho do documento + assinaturas + rodapé + respiros
+  const BUDGET_PX = 680 // altura útil da folha (A4 paisagem, margens 6/10mm)
+  const totalRows = FIXED_ROWS + m.extraction.length + m.infExits.length
+  const estimatedPx = FIXED_PX + totalRows * ROW_PX
+  const scale = Math.min(1, Math.max(0.55, BUDGET_PX / estimatedPx))
+  const sVar = `--s:${scale.toFixed(3)}`
+
   const metaRow = (label: string, value: string, span = 1) =>
     `<tr><td class="lb">${escHtml(label)}</td><td colspan="${span}" class="vl">${escHtml(value)}</td></tr>`
 
@@ -329,22 +345,22 @@ export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem): string {
 <meta charset="utf-8">
 <title>${escHtml(title)}</title>
 <style>
-  @page { size: A4 landscape; margin: 12mm 10mm 14mm 10mm; }
+  @page { size: A4 landscape; margin: 6mm 6mm 10mm 6mm; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-  body { font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: 10.5px; color: ${INK}; background: #ffffff; margin: 0; }
+ body { font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: calc(10.5px * var(--s)); color: ${INK}; background: #ffffff; margin: 0; }
   .sheet { padding: 0; }
   .toolbar { background:#1f2937; color:#fff; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; font-size:13px; }
   .toolbar button { background:#374151; color:#fff; border:none; padding:8px 18px; font-weight:600; border-radius:6px; cursor:pointer; font-size:13px; }
   .toolbar button:hover { background:#4b5563; }
   @media print { .toolbar { display:none !important; } }
-  .doc-header { display:flex; align-items:center; gap:14px; border:1.5px solid ${INK}; padding:8px 12px; margin-bottom:6px; }
-  .doc-header img { height:46px; max-width:160px; object-fit:contain; display:block; }
+.doc-header { display:flex; align-items:center; gap:calc(8px * var(--s)); border:1.5px solid ${INK}; padding:calc(5px * var(--s)) calc(8px * var(--s)); margin-bottom:calc(4px * var(--s)); }
+ .doc-header img { height:calc(42px * var(--s)); max-width:calc(160px * var(--s)); object-fit:contain; display:block; }
   .doc-title { flex:1; text-align:center; }
-  .doc-title .t1 { font-size:14px; font-weight:bold; letter-spacing:0.2px; }
-  .doc-title .t2 { font-size:10px; color:${GRAY_6}; margin-top:2px; }
-  table.grid { width:100%; border-collapse:collapse; margin-bottom:10px; }
-  table.grid th { background:${GRAY_FILL}; color:${INK}; border:1px solid ${BORDER}; padding:5px 6px; font-weight:bold; text-align:center; font-size:10px; }
-  table.grid td { border:1px solid ${BORDER}; padding:4px 6px; font-size:10.5px; color:${INK}; }
+ .doc-title .t1 { font-size:calc(13px * var(--s)); font-weight:bold; letter-spacing:0.2px; }
+ .doc-title .t2 { font-size:calc(9px * var(--s)); color:${GRAY_6}; margin-top:1px; }
+ table.grid { width:100%; border-collapse:collapse; margin-bottom:calc(5px * var(--s)); }
+ table.grid th { background:${GRAY_FILL}; color:${INK}; border:1px solid ${BORDER}; padding:calc(3px * var(--s)) calc(4px * var(--s)); font-weight:bold; text-align:center; font-size:calc(9px * var(--s)); line-height:1.15; }
+ table.grid td { border:1px solid ${BORDER}; padding:calc(2.5px * var(--s)) calc(4px * var(--s)); font-size:calc(9.5px * var(--s)); color:${INK}; line-height:1.15; }
   tr { page-break-inside: avoid; }
   thead { display: table-header-group; }
   td.lb { background:${GRAY_FILL}; font-weight:bold; white-space:nowrap; }
@@ -353,25 +369,26 @@ export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem): string {
   td.r { text-align:right; }
   td.b { font-weight:bold; }
   td.empty { text-align:center; color:${GRAY_6}; font-style:italic; }
-  tr.sec td { background:${GRAY_9}; color:#ffffff; font-weight:bold; letter-spacing:0.4px; padding:5px 8px; text-align:left; }
+  tr.sec td { background:${GRAY_9}; color:#ffffff; font-weight:bold; letter-spacing:0.4px; padding:calc(3px * var(--s)) calc(6px * var(--s)); font-size:calc(9.5px * var(--s)); text-align:left; }
   tr.sub td { background:${GRAY_FILL_SOFT}; font-weight:bold; }
-  .sign-row { display:flex; gap:40px; margin-top:26px; }
-  .sign { flex:1; text-align:center; border-top:1px solid ${INK}; padding-top:5px; font-size:9.5px; color:${GRAY_6}; }
-  .footer-note { margin-top:14px; border-top:1px solid ${GRAY_3}; padding-top:5px; font-size:9px; color:${GRAY_6}; display:flex; justify-content:space-between; }
+ td.obs { padding:calc(4px * var(--s)); min-height:calc(26px * var(--s)); white-space:pre-wrap; }
+ .sign-row { display:flex; gap:calc(30px * var(--s)); margin-top:calc(10px * var(--s)); }
+ .sign { flex:1; text-align:center; border-top:1px solid ${INK}; padding-top:calc(3px * var(--s)); font-size:calc(8px * var(--s)); color:${GRAY_6}; }
+ .footer-note { margin-top:calc(6px * var(--s)); border-top:1px solid ${GRAY_3}; padding-top:calc(3px * var(--s)); font-size:calc(7.5px * var(--s)); color:${GRAY_6}; display:flex; justify-content:space-between; }
   .page-footer { display:none; }
   @page { @bottom-right { content: "Página " counter(page) " de " counter(pages); } }
   @media print {
     .page-footer {
       display:flex; justify-content:space-between; align-items:baseline;
-      position:fixed; bottom:0; left:10mm; right:10mm;
-      border-top:1px solid ${GRAY_3}; padding-top:3px;
-      font-size:8.5px; color:${GRAY_6};
+      position:fixed; bottom:0; left:6mm; right:6mm;
+      border-top:1px solid ${GRAY_3}; padding-top:2px;
+     font-size:calc(7.5px * var(--s)); color:${GRAY_6};
     }
-    body { padding-bottom:12mm; }
+   body { padding-bottom:10mm; }
   }
 </style>
 </head>
-<body>
+<body style="${sVar}">
   <div class="toolbar">
     <div><strong>Grupo EPA — Planilha de Campo</strong></div>
     <div><button onclick="window.print()">Imprimir / Salvar PDF</button></div>
@@ -457,7 +474,7 @@ export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem): string {
 
     <table class="grid">
       <thead><tr><td class="sec" colspan="${colSpan}">8. OBSERVAÇÕES E MANUTENÇÕES</td></tr></thead>
-      <tbody><tr><td colspan="${colSpan}" style="padding:8px;min-height:40px;white-space:pre-wrap;">${escHtml(m.observations)}</td></tr></tbody>
+      <tbody><tr><td colspan="${colSpan}" class="obs">${escHtml(m.observations)}</td></tr></tbody>
     </table>
 
     <div class="sign-row">

@@ -270,7 +270,9 @@ export function FieldSpreadsheets({ query }: { query: string }) {
                       }>
                     ).map((u) => ({ id: u.id, name: u.name || u.email || '' }))
                   : undefined,
-                weather: rec.weather || 'Ensolarado',
+                // v0.0.249: clima é dado — sem fallback fixo 'Ensolarado'.
+                // Vazio significa "não preenchido" (a UI trata a exibição).
+                weather: rec.weather || '',
                 pluviometer:
                   rec.pluviometer === 0 || rec.pluviometer === '0' ? '' : (rec.pluviometer ?? ''),
                 morning_time: rec.morning_time || '',
