@@ -2758,32 +2758,34 @@ function FieldFullEditor({
     setIsExporting(true)
     try {
       if (isOnline) {
-        const response = await fetch(exportUrl('field', formData.id), { headers: authHeaders() })
-        if (response.ok) {
-          const blob = await response.blob()
-          const url = URL.createObjectURL(blob)
-          const a = document.createElement('a')
-          a.href = url
-          a.download = `Planilha-Campo-EPA-${formData.date}.xlsx`
-          a.click()
-          URL.revokeObjectURL(url)
-          toast({ title: 'Excel gerado com sucesso', description: 'Download iniciado.' })
-          return
+        try {
+          const response = await fetch(exportUrl('field', formData.id), { headers: authHeaders() })
+          if (response.ok) {
+            const json = await response.json()
+            const bytes = base64ToBytes(String(json.data || ''))
+            if (!bytes) throw new Error('Resposta de exportação sem dados')
+            const blob = new Blob([bytes], {
+              type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            })
+            const url = URL.createObjectURL(blob)
+            const a = document.createElement('a')
+            a.href = url
+            a.download = String(json.filename || `Planilha-Campo-EPA-${formData.date}.xlsx`)
+            a.click()
+            URL.revokeObjectURL(url)
+            toast({ title: 'Excel gerado com sucesso', description: 'Download iniciado.' })
+            return
+          }
+        } catch (serverErr) {
+          console.warn('Exportação pelo servidor indisponível, usando geração local.', serverErr)
         }
       }
 
-      // Offline Excel export generation
+      // Fallback offline/local: gera .xlsx verdadeiro no dispositivo
       generateLocalExcelExport(formData)
       toast({
         title: 'Excel exportado localmente',
         description: 'Arquivo gerado a partir dos dados do dispositivo.',
-      })
-    } catch (err) {
-      console.error('Excel export error:', err)
-      toast({
-        title: 'A exportação necessita de conexão com o servidor.',
-        description: 'Não foi possível completar o download do Excel.',
-        variant: 'destructive',
       })
     } finally {
       setIsExporting(false)
@@ -4848,6 +4850,18 @@ export function printFieldSheet(sheet: OfflineFieldSheetItem) {
  * Fallback offline: gera .xlsx verdadeiro no dispositivo (sem servidor) via
  * src/lib/xlsxWriter.ts + src/services/fieldSheetExports.ts.
  */
+function base64ToBytes(b64: string): ArrayBuffer | null {
+  try {
+    if (!b64) return null
+    const bin = atob(b64)
+    const out = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+    return out.buffer
+  } catch {
+    return null
+  }
+}
+
 function generateLocalExcelExport(sheet: OfflineFieldSheetItem) {
   exportFieldSheetExcelLocal(sheet)
 }

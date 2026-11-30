@@ -3,20 +3,20 @@
 // REGRA JSVM (PocketBase): callbacks executam em pool separado — TODA lógica,
 // constantes e helpers ficam INLINE no corpo do callback. Nada em top-level.
 
-routerAdd('GET', '/backend/v1/epa/export/field/{id}', (c) => {
+routerAdd('GET', '/backend/v1/epa/export/field/{id}', (e) => {
   try {
-    const auth = c.get('authRecord')
-    if (!auth) return c.json(401, { error: 'Não autenticado' })
+    const auth = e.auth
+    if (!auth) return e.json(401, { error: 'Não autenticado' })
     if (auth.getString('role') !== 'admin') {
-      return c.json(403, { error: 'Exportação permitida apenas para Administradores' })
+      return e.json(403, { error: 'Exportação permitida apenas para Administradores' })
     }
 
-    const id = c.pathParam('id')
+    const id = e.request.pathValue('id')
     let rec
     try {
       rec = $app.findRecordById('field_spreadsheets', id)
     } catch (_) {
-      return c.json(404, { error: 'Planilha não encontrada' })
+      return e.json(404, { error: 'Planilha não encontrada' })
     }
 
     // ---------- helpers (inline, obrigatório na JSVM) ----------
@@ -281,8 +281,7 @@ routerAdd('GET', '/backend/v1/epa/export/field/{id}', (c) => {
       { v: rec.getString('weather'), s: 4 },
       { v: 'Pluviômetro (mm)', s: 3 },
       { v: rec.getString('pluviometer'), s: 4 },
-etiqueta: {
-    })
+    ])
     addRow([
       { v: 'Horário (Manhã)', s: 3 },
       { v: rec.getString('morning_time'), s: 4 },
@@ -458,8 +457,7 @@ etiqueta: {
       { name: 'xl/worksheets/sheet1.xml', data: utf8Bytes(sheetXml) },
     ])
 
-    const B64 =
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+    const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
     let b64 = ''
     for (let i = 0; i < xlsxBytes.length; i += 3) {
       const b0 = xlsxBytes[i]
@@ -472,9 +470,9 @@ etiqueta: {
     }
 
     const filename = `Planilha-Campo-EPA-${sheetsDate || id}.xlsx`
-    return c.json(200, { filename: filename, data: b64 })
+    return e.json(200, { filename: filename, data: b64 })
   } catch (err) {
     console.warn('[export_field_excel] erro:', err)
-    return c.json(500, { error: 'Falha ao gerar o Excel da planilha' })
+    return e.json(500, { error: 'Falha ao gerar o Excel da planilha' })
   }
 })
