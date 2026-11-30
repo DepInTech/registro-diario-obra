@@ -151,6 +151,7 @@ function getInfiltrationExitNumbers(infData: Record<string, any> | null | undefi
 
 import { CorrectionHistorySection } from '@/components/CorrectionHistorySection'
 import AreaConfigs from '@/pages/AreaConfigs'
+import { buildFieldSheetPdfHtml, exportFieldSheetExcelLocal } from '@/services/fieldSheetExports'
 
 export function FieldSpreadsheets({ query }: { query: string }) {
   const [editing, setEditing] = useState<OfflineFieldSheetItem | null>(null)
@@ -2763,7 +2764,7 @@ function FieldFullEditor({
           const url = URL.createObjectURL(blob)
           const a = document.createElement('a')
           a.href = url
-          a.download = `Planilha-Campo-EPA-${formData.date}.xls`
+          a.download = `Planilha-Campo-EPA-${formData.date}.xlsx`
           a.click()
           URL.revokeObjectURL(url)
           toast({ title: 'Excel gerado com sucesso', description: 'Download iniciado.' })
@@ -4804,583 +4805,49 @@ function SectionHeader({
 }
 
 export function printFieldSheet(sheet: OfflineFieldSheetItem) {
+  // HTML profissional (A4 paisagem, logo, cabeçalhos repetidos, cores neutras)
+  // gerado exclusivamente por src/services/fieldSheetExports.ts.
+  const html = buildFieldSheetPdfHtml(sheet)
   const win = window.open('', '_blank')
-  if (!win) {
-    window.print()
+  if (win) {
+    win.document.open()
+    win.document.write(html)
+    win.document.close()
     return
   }
 
-  const extData = sheet.extraction_data || []
-  let fallbackMorning = ''
-  let fallbackAfternoon = ''
-  if (Array.isArray(extData)) {
-    for (const r of extData) {
-      if (!fallbackMorning && r.morning_time) fallbackMorning = r.morning_time
-      if (!fallbackAfternoon && r.afternoon_time) fallbackAfternoon = r.afternoon_time
-    }
+  // Popup bloqueado: imprime via iframe oculto na própria página.
+  // A UI ao redor não entra na impressão porque o documento do iframe
+  // contém apenas a planilha (a barra de ferramentas some em @media print).
+  try {
+    const iframe = document.createElement('iframe')
+    iframe.setAttribute('aria-hidden', 'true')
+    iframe.style.position = 'fixed'
+    iframe.style.right = '0'
+    iframe.style.bottom = '0'
+    iframe.style.width = '0'
+    iframe.style.height = '0'
+    iframe.style.border = '0'
+    iframe.style.visibility = 'hidden'
+    document.body.appendChild(iframe)
+    const doc = iframe.contentWindow?.document
+    if (!doc) return
+    doc.open()
+    doc.write(html)
+    doc.close()
+    iframe.contentWindow?.focus()
+    window.setTimeout(() => {
+      iframe.contentWindow?.print()
+    }, 400)
+  } catch (err) {
+    console.error('Erro ao abrir impressão da planilha:', err)
   }
-
-  const morningTime = sheet.morning_time || fallbackMorning || ''
-  const afternoonTime = sheet.afternoon_time || fallbackAfternoon || ''
-  const infMorningTime = sheet.infiltration_morning_time || ''
-  const infAfternoonTime = sheet.infiltration_afternoon_time || ''
-
-  let extractionRows = ''
-  if (Array.isArray(extData) && extData.length > 0) {
-    extData.forEach((r) => {
-      let finalAutopump = r.autopump || ''
-      if (!finalAutopump && r.autopump_condition) {
-        finalAutopump =
-          r.autopump_condition === 'Outros' && r.autopump_condition_other
-            ? `Outros — ${r.autopump_condition_other}`
-            : r.autopump_condition
-      }
-
-      extractionRows += `<tr>
-        <td style="border:1px solid #777;padding:5px 8px;text-align:center;font-weight:bold;">${r.well || '—'}</td>
-        <td style="border:1px solid #777;padding:5px 8px;text-align:right;">${r.morning || ''}</td>
-        <td style="border:1px solid #777;padding:5px 8px;text-align:right;">${r.afternoon || ''}</td>
-        <td style="border:1px solid #777;padding:5px 8px;text-align:center;">${r.pump || ''}</td>
-        <td style="border:1px solid #777;padding:5px 8px;text-align:center;">${finalAutopump}</td>
-      </tr>`
-    })
-  } else {
-    extractionRows = `<tr><td colspan="5" style="border:1px solid #777;padding:8px;text-align:center;color:#666;">Nenhum poço registrado</td></tr>`
-  }
-
-  const infData = sheet.infiltration_data || {}
-  const compData = sheet.compressor_data || {}
-  const oilData = sheet.oil_removal_data || {}
-
-  const compressorIndices = getCompressorIndices(compData)
-  const infiltrationExitNumbers = getInfiltrationExitNumbers(infData)
-
-  let dynamicInfExitRows = ''
-  for (const n of infiltrationExitNumbers) {
-    const padStr = String(n).padStart(2, '0')
-    const mVal = infData[`out${n}Morning`] || ''
-    const aVal = infData[`out${n}Afternoon`] || ''
-    dynamicInfExitRows += `<tr>
-      <td class="label-col">Saída ${padStr}</td>
-      <td colspan="2" style="text-align:right;">${mVal}</td>
-      <td colspan="2" style="text-align:right;">${aVal}</td>
-    </tr>`
-  }
-
-  let compHeaderCells = ''
-  let linhaArHeaderCells = ''
-  for (const c of compressorIndices) {
-    const pad = String(c).padStart(2, '0')
-    compHeaderCells += `<th style="text-align:center;">COMPRESSOR ${pad}</th>`
-    linhaArHeaderCells += `<th style="text-align:center; background-color:#145a32;">COMPRESSOR ${pad}</th>`
-  }
-
-  const compParamSpecs = [
-    { label: 'Horímetro (hr)', prefix: 'horimetro' },
-    { label: 'Pressão (bar)', prefix: 'pressao', fallbackPrefix: 'pressure' },
-    { label: 'Drenagem de água (mL)', prefix: 'drenagem' },
-    { label: 'Tempo Desligado', prefix: 'tempoDesligado' },
-    { label: 'Troca do filtro de ar', prefix: 'filtroAr' },
-    { label: 'Nível de óleo', prefix: 'nivelOleo' },
-    { label: 'Troca de óleo e filtro (a cada 1000hrs)', prefix: 'trocaOleo' },
-  ]
-
-  let compParamRows = ''
-  for (const spec of compParamSpecs) {
-    let cells = ''
-    for (const c of compressorIndices) {
-      const val =
-        compData[`${spec.prefix}${c}`] ||
-        (spec.fallbackPrefix ? compData[`${spec.fallbackPrefix}${c}`] : '') ||
-        ''
-      cells += `<td style="text-align:center;">${val}</td>`
-    }
-    compParamRows += `<tr>
-      <td class="label-col">${spec.label}</td>
-      ${cells}
-    </tr>`
-  }
-
-  let linhaArCells = ''
-  for (const c of compressorIndices) {
-    const val = compData[`linhaAr${c}`] || ''
-    linhaArCells += `<td style="text-align:center; font-weight:bold;">${val}</td>`
-  }
-
-  const tableColSpan = Math.max(5, 1 + compressorIndices.length)
-
-  const printHtml = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <title>Planilha de Campo EPA — ${sheet.date}</title>
-  <style>
-    @page { size: A4 portrait; margin: 8mm; }
-    body { font-family: Calibri, Arial, sans-serif; font-size: 11px; margin: 0; color: #111; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; border: 1.5px solid #000; }
-    th { background-color: #0b5345; color: #ffffff; border: 1px solid #333; padding: 5px; font-weight: bold; text-align: center; }
-    td { border: 1px solid #333; padding: 4px 6px; }
-    .header-title { background-color: #0b5345; color: #ffffff; font-size: 14px; font-weight: bold; text-align: center; border: 1.5px solid #000; }
-    .section-hdr { background-color: #d1e7dd; color: #0b5345; font-weight: bold; font-size: 11px; border: 1.5px solid #000; }
-    .label-col { background-color: #f2f7f5; font-weight: bold; border: 1px solid #333; }
-    .no-print-bar {
-      background: #1e293b; color: #fff; padding: 10px 16px; display: flex;
-      align-items: center; justify-content: space-between; font-size: 13px;
-    }
-    .no-print-bar button {
-      background: #059669; color: #fff; border: none; padding: 8px 18px;
-      font-size: 13px; font-weight: 600; border-radius: 6px; cursor: pointer;
-    }
-    .no-print-bar button:hover { background: #047857; }
-    @media print {
-      .no-print-bar { display: none !important; }
-      body { padding: 0 !important; }
-    }
-  </style>
-</head>
-<body>
-  <div class="no-print-bar">
-    <div><strong>Grupo EPA — Visualização e Impressão de Planilha de Campo</strong></div>
-    <div><button onclick="window.print()">Imprimir / Salvar PDF</button></div>
-  </div>
-
-  <div style="padding: 10px;">
-    <table>
-      <tr>
-        <td colspan="${tableColSpan}" class="header-title" style="padding: 10px;">
-          Controle Operacional Diário de Remediação
-        </td>
-      </tr>
-      <tr>
-        <td class="label-col" style="width: 20%;">TÉCNICO / RESPONSÁVEL:</td>
-        <td style="width: 25%; font-weight: bold;">${sheet.operatorName || ''}</td>
-        <td class="label-col" style="width: 15%;">DATA:</td>
-        <td colspan="${tableColSpan - 3}" style="width: 40%; font-weight: bold;">${sheet.date || ''}</td>
-      </tr>
-      <tr>
-        <td class="label-col">ÁREA:</td>
-        <td>${sheet.area || ''}</td>
-        <td class="label-col">CLIMA:</td>
-        <td colspan="${tableColSpan - 3}">${sheet.weather || 'Ensolarado'}</td>
-      </tr>
-      <tr>
-        <td class="label-col">PLUVIÔMETRO:</td>
-        <td colspan="${tableColSpan - 1}">${sheet.pluviometer || 0} mm</td>
-      </tr>
-
-      <!-- 1. EXTRAÇÃO/VOLUME BOMBEADO -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 6px;">1. EXTRAÇÃO/VOLUME BOMBEADO</td>
-      </tr>
-      <tr>
-        <th style="width: 20%;">Poço de Remediação</th>
-        <th style="width: 20%;">Hidrômetro (Manhã) ${morningTime ? `(${morningTime})` : ''}</th>
-        <th style="width: 20%;">Hidrômetro (Tarde) ${afternoonTime ? `(${afternoonTime})` : ''}</th>
-        <th style="width: 18%;">Altura da bomba (m)</th>
-        <th colspan="${tableColSpan - 4}" style="width: 22%;">Saída Autopump (500mL)*</th>
-      </tr>
-      ${extractionRows}
-
-      <!-- 2. INFILTRAÇÃO/VOLUME INFILTRADO -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 6px;">2. INFILTRAÇÃO/VOLUME INFILTRADO</td>
-      </tr>
-      <tr>
-        <th style="width: 30%;">Hidrômetro</th>
-        <th colspan="2" style="width: 35%;">Manhã ${infMorningTime ? `(${infMorningTime})` : ''}</th>
-        <th colspan="${tableColSpan - 3}" style="width: 35%;">Tarde ${infAfternoonTime ? `(${infAfternoonTime})` : ''}</th>
-      </tr>
-      <tr>
-        <td class="label-col">Geral</td>
-        <td colspan="2" style="text-align:right;">${infData.geralMorning || ''}</td>
-        <td colspan="${tableColSpan - 3}" style="text-align:right;">${infData.geralAfternoon || ''}</td>
-      </tr>
-      ${dynamicInfExitRows}
-      <tr>
-        <td class="label-col">Pressão da Bomba (Infiltração)</td>
-        <td colspan="2" style="text-align:center;">${infData.bombaInfiltracao || ''}</td>
-        <td class="label-col">Pressão da Bomba - Geral</td>
-        <td colspan="${Math.max(1, tableColSpan - 4)}" style="text-align:center;">${infData.bombaGeral || ''}</td>
-      </tr>
-
-      <!-- 3. DOSAGEM DE NUTRIENTES -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 6px;">3. DOSAGEM DE NUTRIENTES</td>
-      </tr>
-      <tr>
-        <th style="width: 30%;">Realizada (S/N)</th>
-        <th colspan="2" style="width: 35%;">Quantidade MAP (Kg)</th>
-        <th colspan="${tableColSpan - 3}" style="width: 35%;">Quantidade Ureia (Kg)</th>
-      </tr>
-      <tr>
-        <td style="text-align:center; font-weight:bold;">${sheet.nutrient_done ? 'Sim' : 'Não'}</td>
-        <td colspan="2" style="text-align:center; font-weight:bold;">${sheet.nutrient_map_kg || 0}</td>
-        <td colspan="${tableColSpan - 3}" style="text-align:center; font-weight:bold;">${sheet.nutrient_ureia_kg || 0}</td>
-      </tr>
-
-      <!-- 4. COMPRESSORES -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 6px;">4. COMPRESSORES</td>
-      </tr>
-      <tr>
-        <th style="width: 35%;">PARÂMETROS</th>
-        ${compHeaderCells}
-      </tr>
-      ${compParamRows}
-      <tr>
-        <th style="width: 35%; background-color:#145a32;">LINHA DE AR</th>
-        ${linhaArHeaderCells}
-      </tr>
-      <tr>
-        <td class="label-col">Pressão da Linha de Ar</td>
-        ${linhaArCells}
-      </tr>
-
-      <!-- 5. REMOÇÃO DE ÓLEO -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 6px;">5. REMOÇÃO DE ÓLEO</td>
-      </tr>
-      <tr>
-        <td colspan="${tableColSpan}" style="background-color:#f9fbf9; font-weight:bold;">Caixa Separadora (SAO 01)</td>
-      </tr>
-      <tr>
-        <td class="label-col">Volume de óleo removido (mL):</td>
-        <td colspan="2" style="text-align:center;">${oilData.sao1Volume || ''}</td>
-        <td class="label-col">Data da última limpeza:</td>
-        <td colspan="${Math.max(1, tableColSpan - 4)}" style="text-align:center; font-weight:bold;">${oilData.sao1DataLimpeza || oilData.sao1Date || ''}</td>
-      </tr>
-      <tr>
-        <td colspan="${tableColSpan}" style="background-color:#f9fbf9; font-weight:bold;">Caixa Separadora (SAO 02)</td>
-      </tr>
-      <tr>
-        <td class="label-col">Volume de óleo removido (mL):</td>
-        <td colspan="2" style="text-align:center;">${oilData.sao2Volume || ''}</td>
-        <td class="label-col">Data da última limpeza:</td>
-        <td colspan="${Math.max(1, tableColSpan - 4)}" style="text-align:center; font-weight:bold;">${oilData.sao2DataLimpeza || oilData.sao2Date || ''}</td>
-      </tr>
-
-      <!-- 6. RESÍDUOS SÓLIDOS E LÍQUIDOS -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 6px;">6. RESÍDUOS SÓLIDOS E LÍQUIDOS</td>
-      </tr>
-      <tr>
-        <td colspan="2" class="label-col" style="text-align:center;">TAMBORES PARA RETIRADA (QNTD) - Líquido</td>
-        <td colspan="${tableColSpan - 2}" class="label-col" style="text-align:center;">TAMBORES PARA RETIRADA (QNTD) - Sólido</td>
-      </tr>
-      <tr>
-        <td colspan="2" style="text-align:center; font-size: 13px; font-weight:bold;">${sheet.waste_liquid_qty || '—'}</td>
-        <td colspan="${tableColSpan - 2}" style="text-align:center; font-size: 13px; font-weight:bold;">${sheet.waste_solid_qty || '—'}</td>
-      </tr>
-
-      <!-- 7. CONTROLES AMBIENTAIS E 5S -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 6px;">7. CONTROLES AMBIENTAIS E 5S</td>
-      </tr>
-      <tr>
-        <td class="label-col">5S (S/N):</td>
-        <td style="text-align:center; font-weight:bold;">${sheet.env_5s_check ? 'Sim' : 'Não'}</td>
-        <td class="label-col">CHECKLIST MENSAL (S/N):</td>
-        <td colspan="${tableColSpan - 3}" style="text-align:center; font-weight:bold;">${sheet.env_checklist_monthly ? 'Sim' : 'Não'}</td>
-      </tr>
-
-      <!-- 8. OBSERVAÇÕES E MANUTENÇÕES -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 6px;">8. OBSERVAÇÕES E MANUTENÇÕES</td>
-      </tr>
-      <tr>
-        <td colspan="${tableColSpan}" style="padding: 8px; min-height: 40px;">${sheet.observations || '—'}</td>
-      </tr>
-    </table>
-  </div>
-</body>
-</html>`
-
-  win.document.open()
-  win.document.write(printHtml)
-  win.document.close()
 }
 
 /**
- * Generates local XML-Excel spreadsheet matching official EPA header and columns
+ * Fallback offline: gera .xlsx verdadeiro no dispositivo (sem servidor) via
+ * src/lib/xlsxWriter.ts + src/services/fieldSheetExports.ts.
  */
 function generateLocalExcelExport(sheet: OfflineFieldSheetItem) {
-  const morningTime =
-    sheet.morning_time || sheet.extraction_data?.find((r) => r.morning_time)?.morning_time || ''
-  const afternoonTime =
-    sheet.afternoon_time ||
-    sheet.extraction_data?.find((r) => r.afternoon_time)?.afternoon_time ||
-    ''
-
-  const infMorningTime = sheet.infiltration_morning_time || ''
-  const infAfternoonTime = sheet.infiltration_afternoon_time || ''
-
-  const infData = sheet.infiltration_data || {}
-  const compData = sheet.compressor_data || {}
-  const oilData = sheet.oil_removal_data || {}
-
-  let extractionRows = ''
-  if (sheet.extraction_data && sheet.extraction_data.length > 0) {
-    sheet.extraction_data.forEach((r) => {
-      let finalAutopump = r.autopump || ''
-      if (!finalAutopump && r.autopump_condition) {
-        finalAutopump =
-          r.autopump_condition === 'Outros' && r.autopump_condition_other
-            ? `Outros — ${r.autopump_condition_other}`
-            : r.autopump_condition
-      }
-
-      extractionRows += `<tr>
-        <td style="border:1px solid #777;padding:5px 8px;text-align:center;font-weight:bold;">${r.well || '—'}</td>
-        <td style="border:1px solid #777;padding:5px 8px;text-align:right;">${r.morning || ''}</td>
-        <td style="border:1px solid #777;padding:5px 8px;text-align:right;">${r.afternoon || ''}</td>
-        <td style="border:1px solid #777;padding:5px 8px;text-align:center;">${r.pump || ''}</td>
-        <td style="border:1px solid #777;padding:5px 8px;text-align:center;">${finalAutopump}</td>
-      </tr>`
-    })
-  } else {
-    extractionRows = `<tr><td colspan="5" style="border:1px solid #777;padding:8px;text-align:center;color:#666;">Nenhum poço registrado</td></tr>`
-  }
-
-  // Determinação dinâmica de compressores e saídas de infiltração
-  const compressorIndices = getCompressorIndices(compData)
-  const infiltrationExitNumbers = getInfiltrationExitNumbers(infData)
-
-  let dynamicInfExitRows = ''
-  for (const n of infiltrationExitNumbers) {
-    const padStr = String(n).padStart(2, '0')
-    const mVal = infData[`out${n}Morning`] || ''
-    const aVal = infData[`out${n}Afternoon`] || ''
-    dynamicInfExitRows += `<tr>
-      <td class="label-col">Saída ${padStr}</td>
-      <td colspan="2" style="text-align:right;">${mVal}</td>
-      <td colspan="2" style="text-align:right;">${aVal}</td>
-    </tr>`
-  }
-
-  let compHeaderCells = ''
-  let linhaArHeaderCells = ''
-  for (const c of compressorIndices) {
-    const pad = String(c).padStart(2, '0')
-    compHeaderCells += `<th style="text-align:center;">COMPRESSOR ${pad}</th>`
-    linhaArHeaderCells += `<th style="text-align:center; background-color:#145a32;">COMPRESSOR ${pad}</th>`
-  }
-
-  const compParamSpecs = [
-    { label: 'Horímetro (hr)', prefix: 'horimetro' },
-    { label: 'Pressão (bar)', prefix: 'pressao', fallbackPrefix: 'pressure' },
-    { label: 'Drenagem de água (mL)', prefix: 'drenagem' },
-    { label: 'Tempo Desligado', prefix: 'tempoDesligado' },
-    { label: 'Troca do filtro de ar', prefix: 'filtroAr' },
-    { label: 'Nível de óleo', prefix: 'nivelOleo' },
-    { label: 'Troca de óleo e filtro (a cada 1000hrs)', prefix: 'trocaOleo' },
-  ]
-
-  let compParamRows = ''
-  for (const spec of compParamSpecs) {
-    let cells = ''
-    for (const c of compressorIndices) {
-      const val =
-        compData[`${spec.prefix}${c}`] ||
-        (spec.fallbackPrefix ? compData[`${spec.fallbackPrefix}${c}`] : '') ||
-        ''
-      cells += `<td style="text-align:center;">${val}</td>`
-    }
-    compParamRows += `<tr>
-      <td class="label-col">${spec.label}</td>
-      ${cells}
-    </tr>`
-  }
-
-  let linhaArCells = ''
-  for (const c of compressorIndices) {
-    const val = compData[`linhaAr${c}`] || ''
-    linhaArCells += `<td style="text-align:center; font-weight:bold;">${val}</td>`
-  }
-
-  const tableColSpan = Math.max(5, 1 + compressorIndices.length)
-
-  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-  <head>
-    <meta charset="utf-8">
-    <style>
-      table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 11px; }
-      th { background-color: #0b5345; color: #ffffff; border: 1px solid #555; padding: 6px; font-weight: bold; }
-      td { border: 1px solid #777; padding: 5px 6px; }
-      .header-title { background-color: #0b5345; color: #ffffff; font-size: 13px; font-weight: bold; text-align: center; }
-      .section-hdr { background-color: #d1e7dd; color: #0b5345; font-weight: bold; font-size: 11px; border: 1px solid #777; }
-      .label-col { background-color: #f2f7f5; font-weight: bold; border: 1px solid #777; }
-    </style>
-  </head>
-  <body>
-    <table style="width:100%;">
-      <!-- CABEÇALHO OFICIAL -->
-      <tr>
-        <td colspan="${tableColSpan}" class="header-title" style="padding: 12px; font-size: 14px;">
-          Controle Operacional Diário de Remediação
-        </td>
-      </tr>
-
-      <!-- CABEÇALHO DE METADADOS -->
-      <tr>
-        <td class="label-col" style="width: 20%;">TÉCNICO / RESPONSÁVEL:</td>
-        <td style="width: 25%; font-weight: bold;">${sheet.operatorName || ''}</td>
-        <td class="label-col" style="width: 15%;">DATA:</td>
-        <td colspan="${tableColSpan - 3}" style="width: 40%; font-weight: bold;">${sheet.date || ''}</td>
-      </tr>
-      <tr>
-        <td class="label-col">ÁREA:</td>
-        <td>${sheet.area || ''}</td>
-        <td class="label-col">CLIMA:</td>
-        <td colspan="${tableColSpan - 3}">${sheet.weather || 'Ensolarado'}</td>
-      </tr>
-      <tr>
-        <td class="label-col">PLUVIÔMETRO:</td>
-        <td colspan="${tableColSpan - 1}">${sheet.pluviometer || 0} mm</td>
-      </tr>
-
-      <!-- 1. EXTRAÇÃO/VOLUME BOMBEADO -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 7px;">1. EXTRAÇÃO/VOLUME BOMBEADO</td>
-      </tr>
-      <tr>
-        <th style="width: 20%;">Poço de Remediação</th>
-        <th style="width: 20%;">
-          Hidrômetro (Manhã)<br>
-          <span style="font-size: 9px; font-weight: normal; color: #111827;">Hora: ${morningTime || '—'}</span>
-        </th>
-        <th style="width: 20%;">
-          Hidrômetro (Tarde)<br>
-          <span style="font-size: 9px; font-weight: normal; color: #111827;">Hora: ${afternoonTime || '—'}</span>
-        </th>
-        <th style="width: 18%;">Altura da bomba (m)</th>
-        <th colspan="${tableColSpan - 4}" style="width: 22%;">Saída Autopump (500mL)*</th>
-      </tr>
-      ${extractionRows}
-
-      <!-- 2. INFILTRAÇÃO/VOLUME INFILTRADO -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 7px;">2. INFILTRAÇÃO/VOLUME INFILTRADO</td>
-      </tr>
-      <tr>
-        <th style="width: 30%;">Hidrômetro</th>
-        <th colspan="2" style="width: 35%;">
-          Manhã<br>
-          <span style="font-size: 9px; font-weight: normal; color: #111827;">Hora: ${infMorningTime || '—'}</span>
-        </th>
-        <th colspan="${tableColSpan - 3}" style="width: 35%;">
-          Tarde<br>
-          <span style="font-size: 9px; font-weight: normal; color: #111827;">Hora: ${infAfternoonTime || '—'}</span>
-        </th>
-      </tr>
-      <tr>
-        <td class="label-col">Geral</td>
-        <td colspan="2" style="text-align:right;">${infData.geralMorning || ''}</td>
-        <td colspan="${tableColSpan - 3}" style="text-align:right;">${infData.geralAfternoon || ''}</td>
-      </tr>
-      ${dynamicInfExitRows}
-      <tr>
-        <td class="label-col">Pressão da Bomba (Infiltração)</td>
-        <td colspan="2" style="text-align:center;">${infData.bombaInfiltracao || ''}</td>
-        <td class="label-col">Pressão da Bomba - Geral</td>
-        <td colspan="${Math.max(1, tableColSpan - 4)}" style="text-align:center;">${infData.bombaGeral || ''}</td>
-      </tr>
-
-      <!-- 3. DOSAGEM DE NUTRIENTES -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 7px;">3. DOSAGEM DE NUTRIENTES</td>
-      </tr>
-      <tr>
-        <th style="width: 30%;">Realizada (S/N)</th>
-        <th colspan="2" style="width: 35%;">Quantidade MAP (Kg)</th>
-        <th colspan="${tableColSpan - 3}" style="width: 35%;">Quantidade Ureia (Kg)</th>
-      </tr>
-      <tr>
-        <td style="text-align:center; font-weight:bold;">${sheet.nutrient_done ? 'Sim' : 'Não'}</td>
-        <td colspan="2" style="text-align:center; font-weight:bold;">${sheet.nutrient_map_kg || 0}</td>
-        <td colspan="${tableColSpan - 3}" style="text-align:center; font-weight:bold;">${sheet.nutrient_ureia_kg || 0}</td>
-      </tr>
-
-      <!-- 4. COMPRESSORES -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 7px;">4. COMPRESSORES</td>
-      </tr>
-      <tr>
-        <th style="width: 35%;">PARÂMETROS</th>
-        ${compHeaderCells}
-      </tr>
-      ${compParamRows}
-      <tr>
-        <th style="width: 35%; background-color:#145a32;">LINHA DE AR</th>
-        ${linhaArHeaderCells}
-      </tr>
-      <tr>
-        <td class="label-col">Pressão da Linha de Ar</td>
-        ${linhaArCells}
-      </tr>
-
-      <!-- 5. REMOÇÃO DE ÓLEO -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 7px;">5. REMOÇÃO DE ÓLEO</td>
-      </tr>
-      <tr>
-        <td colspan="${tableColSpan}" style="background-color:#f9fbf9; font-weight:bold; border:1px solid #777;">Caixa Separadora (SAO 01)</td>
-      </tr>
-      <tr>
-        <td class="label-col">Volume de óleo removido (mL):</td>
-        <td colspan="2" style="text-align:center;">${oilData.sao1Volume || ''}</td>
-        <td class="label-col">Data da última limpeza:</td>
-        <td colspan="${Math.max(1, tableColSpan - 4)}" style="text-align:center; font-weight:bold;">${oilData.sao1DataLimpeza || oilData.sao1Date || ''}</td>
-      </tr>
-      <tr>
-        <td colspan="${tableColSpan}" style="background-color:#f9fbf9; font-weight:bold; border:1px solid #777;">Caixa Separadora (SAO 02)</td>
-      </tr>
-      <tr>
-        <td class="label-col">Volume de óleo removido (mL):</td>
-        <td colspan="2" style="text-align:center;">${oilData.sao2Volume || ''}</td>
-        <td class="label-col">Data da última limpeza:</td>
-        <td colspan="${Math.max(1, tableColSpan - 4)}" style="text-align:center; font-weight:bold;">${oilData.sao2DataLimpeza || oilData.sao2Date || ''}</td>
-      </tr>
-
-      <!-- 6. RESÍDUOS SÓLIDOS E LÍQUIDOS -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 7px;">6. RESÍDUOS SÓLIDOS E LÍQUIDOS</td>
-      </tr>
-      <tr>
-        <td colspan="2" class="label-col" style="text-align:center;">TAMBORES PARA RETIRADA (QNTD) - Líquido</td>
-        <td colspan="${tableColSpan - 2}" class="label-col" style="text-align:center;">TAMBORES PARA RETIRADA (QNTD) - Sólido</td>
-      </tr>
-      <tr>
-        <td colspan="2" style="text-align:center; font-size: 13px; font-weight:bold;">${sheet.waste_liquid_qty || '—'}</td>
-        <td colspan="${tableColSpan - 2}" style="text-align:center; font-size: 13px; font-weight:bold;">${sheet.waste_solid_qty || '—'}</td>
-      </tr>
-
-      <!-- 7. CONTROLES AMBIENTAIS E 5S -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 7px;">7. CONTROLES AMBIENTAIS E 5S</td>
-      </tr>
-      <tr>
-        <td class="label-col">5S (S/N):</td>
-        <td style="text-align:center; font-weight:bold;">${sheet.env_5s_check ? 'Sim' : 'Não'}</td>
-        <td class="label-col">CHECKLIST MENSAL (S/N):</td>
-        <td colspan="${tableColSpan - 3}" style="text-align:center; font-weight:bold;">${sheet.env_checklist_monthly ? 'Sim' : 'Não'}</td>
-      </tr>
-
-      <!-- 8. OBSERVAÇÕES E MANUTENÇÕES -->
-      <tr>
-        <td colspan="${tableColSpan}" class="section-hdr" style="padding: 7px;">8. OBSERVAÇÕES E MANUTENÇÕES</td>
-      </tr>
-      <tr>
-        <td colspan="${tableColSpan}" style="padding: 10px; min-height: 50px;">${sheet.observations || '—'}</td>
-      </tr>
-    </table>
-  </body>
-  </html>`
-
-  const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `Planilha-Campo-EPA-${sheet.date}.xls`
-  a.click()
-  URL.revokeObjectURL(url)
+  exportFieldSheetExcelLocal(sheet)
 }
