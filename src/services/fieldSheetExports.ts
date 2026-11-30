@@ -300,6 +300,17 @@ export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem): string {
   .sign-row { display:flex; gap:40px; margin-top:26px; }
   .sign { flex:1; text-align:center; border-top:1px solid ${INK}; padding-top:5px; font-size:9.5px; color:${GRAY_6}; }
   .footer-note { margin-top:14px; border-top:1px solid ${GRAY_3}; padding-top:5px; font-size:9px; color:${GRAY_6}; display:flex; justify-content:space-between; }
+  .page-footer { display:none; }
+  @page { @bottom-right { content: "Página " counter(page) " de " counter(pages); } }
+  @media print {
+    .page-footer {
+      display:flex; justify-content:space-between; align-items:baseline;
+      position:fixed; bottom:0; left:10mm; right:10mm;
+      border-top:1px solid ${GRAY_3}; padding-top:3px;
+      font-size:8.5px; color:${GRAY_6};
+    }
+    body { padding-bottom:12mm; }
+  }
 </style>
 </head>
 <body>
@@ -399,6 +410,10 @@ export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem): string {
       <span>Grupo EPA — Controle Operacional Diário de Remediação</span>
       <span>Planilha Nº ${escHtml(m.sheetNumber)}${m.date ? ` · ${escHtml(m.date)}` : ''}</span>
     </div>
+  </div>
+  <div class="page-footer" aria-hidden="true">
+    <span>Grupo EPA — A Engenharia Protegendo o Ambiente · Sistema EPA de Gestão</span>
+    <span>Página</span>
   </div>
 </body>
 </html>`
