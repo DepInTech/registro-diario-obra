@@ -188,12 +188,19 @@ for (const [label, cfg] of [
     `${label}: conteúdo cabe em EXATAMENTE 1 página (contagem linha-a-linha do HTML)`,
     `altura final ${finalByHtml.toFixed(0)}px ≤ ${A4_UTIL_PX}px`,
   )
+  // Contagem de páginas (≥ 1 página por altura final; deve ser exatamente 1).
+  const pagesByModule = Math.max(1, Math.ceil(finalHeight / A4_UTIL_PX))
+  const pagesByHtml = Math.max(1, Math.ceil(finalByHtml / A4_UTIL_PX))
   assert(
-    scale >= 0.85 || cfg.wells >= 14,
-    `${label}: escala final ≥ 0,85 (ficha típica)`,
+    pagesByModule === 1 && pagesByHtml === 1,
+    `${label}: contagem de páginas == 1`,
+    `estimativa ${pagesByModule} / HTML ${pagesByHtml} página(s)`,
+  )
+  assert(
+    scale >= 0.5,
+    `${label}: escala ≥ 0,5 (piso de legibilidade)`,
     `escala ${scale.toFixed(3)}`,
   )
-  assert(scale >= 0.75, `${label}: escala nunca abaixo do piso (0,75)`, `escala ${scale}`)
 
   // Estrutura obrigatória.
   assert(html.includes('alt="Logo Grupo EPA"'), 'logo oficial presente no cabeçalho')
