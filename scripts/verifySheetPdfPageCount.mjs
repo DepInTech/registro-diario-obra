@@ -4,7 +4,7 @@
 // Como não há Chromium em headless neste ambiente, a prova é feita por
 // ANÁLISE DO HTML EMITIDO PELO PRÓPRIO MÓDULO de exportação: conta linha a
 // linha (tr/th/td, paddings, gaps, bordas) a altura que o Chrome vai renderizar
-// e compara com a altura útil do A4 RETRATO (297mm - 2x8mm de margem ≈ 1063px).
+// e compara com a altura útil do A4 RETRATO (297mm - 2x6mm de margem ≈ 1077px).
 // O layout é em DUAS COLUNAS (folha física): seção 1 à esquerda, seções 2–5 à
 // direita, seções 6–8 atravessando as duas embaixo — a altura que decide a
 // paginação é a MAIOR das duas colunas. O estimador oficial do módulo
@@ -91,9 +91,10 @@ try {
 }
 
 const M = SHEET_PDF_METRICS
-// A4 RETRATO: altura útil = 297mm - 2x8mm de margem ≈ 1063 px de CSS a 96 dpi.
-const A4_UTIL_PX = Math.floor((297 - 2 * 8) * (96 / 25.4))
+// A4 RETRATO: altura útil = 297mm - 2×margem (margem vem do módulo: 6mm) ≈ 1077 px
+const A4_UTIL_PX = Math.floor((297 - 2 * M.pageMarginYmm) * (96 / 25.4))
 const COL_GAP_PX = 8 // deve espelhar COLUMN_GAP_PX do módulo
+const SCALE_SAFETY = 1.02 // deve espelhar SCALE_SAFETY do módulo
 
 // Contagem linha a linha do HTML EMITIDO (prova independente da estimativa
 // oficial do módulo), respeitando o layout em DUAS COLUNAS: a altura que
@@ -103,9 +104,10 @@ function naturalFromHtml(html, model) {
   const headerBlock = Math.max(M.logoH + M.headerPadY * 2 + M.headerBorder * 2, M.numBlockH)
   const dataRowH = M.cellPadY * 2 + M.cellFont * M.lineHeight + 2 + M.rowSlop
   const thRowH = M.thPadY * 2 + M.thFont * M.lineHeight + 2
-  const secRowH = M.secPadY * 2 + M.cellFont * M.lineHeight + 2
+  const secRowH = M.secPadY * 2 + M.secFont * M.lineHeight + 2
   const subRowH = M.secPadY * 2 + M.cellFont * M.lineHeight + 2
   const metaRowH = M.metaPadY * 2 + M.cellFont * M.lineHeight + 2
+  const thTextH = M.thFont * M.lineHeight
 
   const tables = html.match(/<table class="grid[^"]*">[\s\S]*?<\/table>/g) || []
 
@@ -121,7 +123,7 @@ function naturalFromHtml(html, model) {
   const rightTables = colTables.filter((t) => [2, 3, 4, 5].some((n) => isSection(t, n)))
   const fullTables = colTables.filter((t) => [6, 7, 8].some((n) => isSection(t, n)))
 
-  const tableHeight = (t) => {
+  const tableHeight = (t, tableKind) => {
     const trs = (t.match(/<tr[ >]/g) || []).length
     const thRows = (t.match(/<tr>\s*<th/g) || []).length
     const secRows = (t.match(/class="sec"/g) || []).length
@@ -131,22 +133,30 @@ function naturalFromHtml(html, model) {
     h += thRows * thRowH
     h += secRows * secRowH
     h += subRows * subRowH
-    // Folga de quebra em cabeçalhos que carregam horário (por grupo).
-    if (/Hidrômetro \(Manhã\)/.test(t) && (model.morningTime || model.afternoonTime))
-      h += M.thHeadWrap * M.thFont * M.lineHeight
-    if (/Manhã/.test(t) && (model.infMorningTime || model.infAfternoonTime))
-      h += M.thHeadWrap * M.thFont * M.lineHeight
+    // Folga de quebra de cabeçalho — MESMAS regras do estimador do módulo:
+    // esquerda (seção 1): thHeadWrapLeft linhas extras (colunas estreitas).
+    if (tableKind === 'left') h += M.thHeadWrapLeft * thTextH
+    // direita, seção 2 (infiltração): +1 linha se houver horário no cabeçalho.
+    if (
+      tableKind === 'right' &&
+      isSection(t, 2) &&
+      (model.infMorningTime || model.infAfternoonTime)
+    )
+      h += M.thHeadWrapRight * thTextH
+    // direita, seção 4 (compressores): +1 linha com 3+ compressores.
+    if (tableKind === 'right' && isSection(t, 4) && model.compIndices.length >= 3)
+      h += M.thHeadWrapRight * thTextH
     return h + M.tableGap
   }
 
   let h = headerBlock + M.headerGap
   h += metaTables.reduce((a, t) => a + (t.match(/<tr[ >]/g) || []).length * metaRowH, 0) + M.metaGap
 
-  const leftH = leftTables.reduce((a, t) => a + tableHeight(t), 0)
-  const rightH = rightTables.reduce((a, t) => a + tableHeight(t), 0)
+  const leftH = leftTables.reduce((a, t) => a + tableHeight(t, 'left'), 0)
+  const rightH = rightTables.reduce((a, t) => a + tableHeight(t, 'right'), 0)
   h += Math.max(leftH, rightH) + COL_GAP_PX
 
-  h += fullTables.reduce((a, t) => a + tableHeight(t), 0)
+  h += fullTables.reduce((a, t) => a + tableHeight(t, 'full'), 0)
 
   // Observações longas quebram em ~obsCharsPerLine caracteres por linha.
   const obsLines = Math.max(1, Math.ceil((model.observations || '').length / M.obsCharsPerLine))
@@ -202,6 +212,10 @@ for (const [label, cfg] of [
   const naturalByHtml = naturalFromHtml(html, model)
   const finalHeight = natural * scale
   const finalByHtml = naturalByHtml * scale
+  const minFinal = Math.min(finalHeight, finalByHtml)
+  // Menor altura final entre as duas provas × folga do motor: se MESMO o menor
+  // valor com folga transbordar, a ficha NÃO cabe — flag para o relatório.
+  const overflowRisk = minFinal * SCALE_SAFETY > A4_UTIL_PX
   console.log(`Altura natural (estimativa oficial do módulo): ${natural.toFixed(1)} px`)
   console.log(
     `Altura natural (contagem linha-a-linha do HTML, 2 colunas): ${naturalByHtml.toFixed(1)} px`,
@@ -215,6 +229,10 @@ for (const [label, cfg] of [
   console.log(`Escala determinística calculada: ${scale.toFixed(4)}`)
   console.log(`Altura final com escala (estimativa oficial): ${finalHeight.toFixed(1)} px`)
   console.log(`Altura final com escala (contagem do HTML): ${finalByHtml.toFixed(1)} px`)
+  if (overflowRisk)
+    console.log(
+      `AVISO — risco de transbordo: mesmo a menor altura final (${minFinal.toFixed(0)}px) × 1.02 excede ${A4_UTIL_PX}px; a escala calculada pode não ser suficiente na impressão real.`,
+    )
 
   // Página única — as DUAS provas devem caber na altura útil do A4 retrato.
   assert(
@@ -260,3 +278,6 @@ if (failures > 0) {
   process.exit(1)
 }
 console.log('\nPROVA PASSOU: exatamente 1 página A4 RETRATO, com escala e estrutura validadas.')
+console.log(
+  'NOTA: prova por cálculo (sem Chromium aqui) — validar visualmente no preview com ficha real.',
+)

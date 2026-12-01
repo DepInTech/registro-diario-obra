@@ -276,12 +276,12 @@ const BORDER = '#595959'
 // fichas muito longas.
 //
 // A4 RETRATO (folha física em pé): largura 210mm, altura 297mm. Com margens de
-// 8mm, a largura útil é ≈ 734px e a altura útil ≈ 1063px de CSS a 96dpi.
+// 6mm, a largura útil é ≈ 748px e a altura útil ≈ 1077px de CSS a 96dpi.
 // Como a seção 1 (poços) fica ao lado das seções 2–5, a ALTURA que decide a
 // paginação é a MAIOR das duas colunas (não a soma) — fichas com mais poços
 // crescem só na coluna esquerda, e a rede de segurança recalcula --s.
-const A4_PORTRAIT_UTIL_W_PX = Math.floor((210 - 2 * 8) * (96 / 25.4)) // largura útil (210mm - 2x8mm) ≈ 734px
-const A4_PORTRAIT_UTIL_H_PX = Math.floor((297 - 2 * 8) * (96 / 25.4)) // altura útil (297mm - 2x8mm) ≈ 1063px
+const A4_PORTRAIT_UTIL_W_PX = Math.floor((210 - 2 * 6) * (96 / 25.4)) // largura útil (210mm - 2x6mm) ≈ 748px
+const A4_PORTRAIT_UTIL_H_PX = Math.floor((297 - 2 * 6) * (96 / 25.4)) // altura útil (297mm - 2x6mm) ≈ 1077px
 const MIN_PDF_SCALE = 0.5 // piso de legibilidade (orientação do usuário: ~0,5); abaixo disso a ficha não cabe em 1 página
 const BASE_PDF_SCALE = 1 // layout base quando o conteúdo cabe
 const SCALE_SAFETY = 1.02 // folga para arredondamentos do motor de impressão
@@ -291,47 +291,59 @@ const COLUMN_GAP_PX = 8 // vão entre as duas colunas (esquerda/direita)
 // multiplicado pelo fator) quanto para ESTIMAR a altura natural — assim o
 // estimador e o layout emitido nunca divergem.
 export const SHEET_PDF_METRICS = {
-  pageMarginXmm: 8,
-  pageMarginYmm: 8,
-  baseFont: 11.5,
-  cellFont: 11,
-  thFont: 10,
-  secFont: 11,
-  titleFont: 17,
-  subFont: 10,
-  footerFont: 8,
-  lineHeight: 1.25,
-  cellPadY: 2,
+  // Margens de 6mm (antes 8mm): altura útil ganha ~14px e a ficha cheia cabe
+  // sem reduzir a escala além do necessário.
+  pageMarginXmm: 6,
+  pageMarginYmm: 6,
+  // Fontes ~5–8% menores e paddings/gaps verticais comprimidos: a ficha cheia
+  // (muitos poços/saídas/compressores) cabe em 1 página com as seções 7 e 8 na
+  // MESMA folha, mantendo a escala 1 (texto grande) nos casos típicos.
+  baseFont: 10.5,
+  cellFont: 10,
+  thFont: 9.5,
+  secFont: 10.5,
+  titleFont: 16,
+  subFont: 9.5,
+  footerFont: 7.5,
+  lineHeight: 1.2,
+  cellPadY: 1.5,
   cellPadX: 5,
-  thPadY: 2.5,
+  thPadY: 2,
   thPadX: 5,
-  secPadY: 2,
+  secPadY: 1.5,
   metaPadY: 1.5,
-  headerPadY: 6,
+  headerPadY: 5,
   headerPadX: 10,
-  logoH: 48,
-  logoMaxW: 190,
-  headerGap: 4,
+  logoH: 42,
+  logoMaxW: 170,
+  headerGap: 3,
   headerBorder: 1,
-  tableGap: 3,
-  metaGap: 4,
-  footerGap: 5,
-  footerPadY: 3,
-  // Folga por linha de dados (sub-pixel, bordas de collapse, arredondamento).
-  rowSlop: 0.5,
-  // Largura útil ≈ 1036px de CSS; Calibri 11px médio ≈ 5.2px/car → ~199
-  // caracteres. 100 é conservador (texto pode ter maiúsculas/espaços largos).
-  obsCharsPerLine: 100,
-  // Largura útil ≈ 734px (A4 RETRATO, margens 8mm); Calibri 11px médio ≈
-  // 5.2px/car → ~141 caracteres. 100 é conservador.
-  // Cabeçalhos com horário ("Hidrômetro (Manhã) — 07:30") podem quebrar em 2
-  // linhas: 1 linha extra por grupo (extração e infiltração), não por coluna.
-  thHeadWrap: 1,
+  tableGap: 2.5,
+  metaGap: 3,
+  footerGap: 4,
+  footerPadY: 2.5,
+  // Folga por linha de dados: sub-pixel, bordas de collapse, arredondamento e
+  // nomes de poços longos que podem quebrar em 2 linhas. Maior que antes para
+  // a estimativa NUNCA subestimar o que o Chrome renderiza.
+  rowSlop: 1.5,
+  // Largura útil ≈ 748px (A4 RETRATO, margens 6mm); Calibri 10px médio ≈
+  // 4.9px/car → ~150 caracteres. 95 é conservador (maiúsculas/espaços largos).
+  obsCharsPerLine: 95,
+  // Cabeçalhos de tabela que quebram em MAIS de 1 linha na largura REAL das
+  // colunas (contando o padding horizontal de 10px): a seção 1 tem 5 colunas
+  // estreitas em 54% da página — "Hidrômetro (Manhã) — 07:30" e "Saída
+  // Autopump (500mL)*" quebram em 2–3 linhas (conta 2 extras). À direita, o
+  // grupo de infiltração quebra em 2 com horário (conta 1 extra) e, com 3+
+  // compressores, "COMPRESSOR NN" também quebra (conta 1 extra). Contar essas
+  // quebras é o que impede a estimativa de SUBESTIMAR a altura real — foi
+  // subestimar que fez as seções 7–8 vazarem para a 2ª página antes.
+  thHeadWrapLeft: 2,
+  thHeadWrapRight: 1,
   // Bloco "PLANILHA Nº": n-label (7.5px*1.2) + n-value (18px*1.15) + n-date
-  // (10px*1.2), sem padding/borda próprios — o pai .doc-num tem só
+  // (9.5px*1.2), sem padding/borda próprios — o pai .doc-num tem só
   // padding-left. Usado para estimar a altura REAL do cabeçalho (o bloco
   // direito pode dominar sobre a logo).
-  numBlockH: Math.round(7.5 * 1.2 + 18 * 1.15 + 10 * 1.2),
+  numBlockH: Math.round(7.5 * 1.2 + 18 * 1.15 + 9.5 * 1.2),
 } as const
 
 // Altura NATURAL (escala 1) estimada da folha, em px de CSS, a partir das
@@ -346,12 +358,12 @@ export function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
   const thText = M.thFont * M.lineHeight
   const dataRow = M.cellPadY * 2 + rowText + 2 // +2: bordas superior/inferior
   const thRow = M.thPadY * 2 + thText + 2
-  const secRow = M.secPadY * 2 + rowText + 2
+  const secRow = M.secPadY * 2 + M.secFont * M.lineHeight + 2
   const metaRow = M.metaPadY * 2 + rowText + 2
   const subRow = M.secPadY * 2 + rowText + 2
 
-  // Cabeçalho com a logo oficial: a logo (48px) domina, mas o bloco "PLANILHA
-  // Nº" à direita pode ser mais alto que 48+12 de padding — usa o maior dos dois.
+  // Cabeçalho com a logo oficial: a logo (42px) domina, mas o bloco "PLANILHA
+  // Nº" à direita pode ser mais alto — usa o maior dos dois.
   const headerBlock = Math.max(M.logoH + M.headerPadY * 2 + M.headerBorder * 2, M.numBlockH)
   let h = headerBlock + M.headerGap
   // Metadados (3 linhas largas: técnico/área, data/clima, pluviômetro/horário)
@@ -364,7 +376,7 @@ export function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
     thRow +
     m.extraction.length * (dataRow + M.rowSlop) +
     M.tableGap +
-    M.thHeadWrap * thText
+    M.thHeadWrapLeft * thText
 
   // Coluna DIREITA: 2. Infiltração + 3. Nutrientes + 4. Compressores + 5. Óleo.
   let rightH = 0
@@ -378,8 +390,11 @@ export function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
   rightH += secRow + 2 * (subRow + 2 * dataRow) + M.tableGap
   // Cabeçalhos que carregam horário podem quebrar em 2 linhas (folga por grupo)
   let thWrapRight = 0
-  if (m.infMorningTime || m.infAfternoonTime) thWrapRight += M.thHeadWrap
+  if (m.infMorningTime || m.infAfternoonTime) thWrapRight += M.thHeadWrapRight
   rightH += thWrapRight * thText
+  // Com 3+ compressores, o cabeçalho "COMPRESSOR NN" (20% de 336px ≈ 67px de
+  // conteúdo) não cabe em 1 linha e quebra em 2.
+  if (m.compIndices.length >= 3) rightH += M.thHeadWrapRight * thText
 
   h += Math.max(leftH, rightH) + COLUMN_GAP_PX
 
