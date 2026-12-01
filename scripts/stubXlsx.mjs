@@ -1,4 +1,5 @@
-// Stubs mínimos usados apenas pela prova (buildXlsx/escXml do xlsxWriter).
+// Stubs do xlsxWriter usados APENAS pela prova de contagem de páginas
+// (o PDF não usa xlsx; apenas para o import resolver na prova).
 export function buildXlsx() {
   return new Blob()
 }

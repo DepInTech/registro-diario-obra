@@ -1,3 +1,4 @@
+// Executa a prova: node scripts/runVerify.mjs
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
