@@ -154,15 +154,13 @@ try {
   Module._resolveFilename = function (request, ...args) {
     if (request.startsWith('@/')) {
       if (request.includes('offlineStorage'))
-        return new URL('./stubEmpty.mjs', import.meta.url).pathname
-      if (request.includes('epaLogoBase64'))
-        return new URL('./stubLogo.mjs', import.meta.url).pathname
-      if (request.includes('xlsxWriter')) return new URL('./stubXlsx.mjs', import.meta.url).pathname
+        return new URL('./stubEmpty.mjs', import.meta.url).href
+      if (request.includes('epaLogoBase64')) return new URL('./stubLogo.mjs', import.meta.url).href
+      if (request.includes('xlsxWriter')) return new URL('./stubXlsx.mjs', import.meta.url).href
     }
     return origResolve.call(this, request, ...args)
   }
   new Function('module', 'exports', 'require', js)(mod, mod.exports, require2)
-  void 0
   Module._resolveFilename = origResolve
   ;({ buildFieldSheetPdfHtml, computePdfScale, buildFieldSheetExportModel } = mod.exports)
   estimateExport = estimateUnscaledHeightPx
