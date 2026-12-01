@@ -210,7 +210,7 @@ export function buildFieldSheetExportModel(sheet: OfflineFieldSheetItem): FieldS
     operatorName: String(sheet.operatorName || sheet.operator || ''),
     date: String(sheet.date || ''),
     area: String(sheet.area || ''),
-    weather: String(sheet.weather || 'Ensolarado'),
+    weather: String(sheet.weather || '—'),
     pluviometer: String(sheet.pluviometer ?? 0),
     morningTime: String(sheet.morning_time || fallbackMorning || ''),
     afternoonTime: String(sheet.afternoon_time || fallbackAfternoon || ''),
@@ -297,7 +297,7 @@ export const SHEET_PDF_METRICS = {
 // Altura NATURAL (escala 1) estimada da folha, em px de CSS, a partir das
 // MESMAS constantes do CSS emitido. Conta linha por linha de cada seção e
 // adiciona folga para quebras de texto (cabeçalhos com horário, observações).
-function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
+export function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
   const M = SHEET_PDF_METRICS
   const rowText = M.cellFont * M.lineHeight
   const thText = M.thFont * M.lineHeight
@@ -469,7 +469,7 @@ table.grid td { ${style.td} }
 .footer-note { ${style.footerNote} }
 .page-footer { display:none; }
 @media print {
- .page-footer { display:${'' ? 'none' : 'flex'}; ${style.pageFooter} }
+ .page-footer { ${style.pageFooter} }
 }
 .toolbar { background:#1f2937; color:#fff; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; font-size:13px; }
 .toolbar button { background:#374151; color:#fff; border:none; padding:8px 18px; font-weight:600; border-radius:6px; cursor:pointer; font-size:13px; }
