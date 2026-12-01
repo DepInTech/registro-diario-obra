@@ -279,7 +279,7 @@ const BORDER = '#595959'
 // acreditava que a folha cabia (e emitia escala 1, sem redução) quando o
 // conteúdo transbordava para a 2ª página física.
 const A4_LANDSCAPE_UTIL_PX = 734 // 210mm (altura do A4 paisagem) - 2 x 8mm de margem ≈ 734px de CSS a 96dpi
-const MIN_PDF_SCALE = 0.75 // piso de legibilidade (rede de segurança)
+const MIN_PDF_SCALE = 0.5 // piso de legibilidade (orientação do usuário: ~0,5); abaixo disso a ficha não cabe em 1 página
 const BASE_PDF_SCALE = 1 // layout base quando o conteúdo cabe
 const SCALE_SAFETY = 1.02 // folga para arredondamentos do motor de impressão
 
@@ -623,42 +623,6 @@ table.meta td { ${style.metaTd} }
       <span>Planilha Nº ${escHtml(m.sheetNumber)}${m.date ? ` · ${escHtml(m.date)}` : ''} · Página 1 de 1</span>
     </div>
   </div>
-<script>
-// Rede de segurança (só ativa se algo quebrar a estimativa — ex. texto muito
-// longo nas observações): mede a folha APÓS fontes/imagens carregadas e, se
-// ainda exceder a altura útil do A4 paisagem, aplica fator corretivo
-// proporcional em TODO o conteúdo via variável CSS usada somente na impressão.
-(function () {
-  var UTIL = ${A4_LANDSCAPE_UTIL_PX};
-  var FLOOR = ${MIN_PDF_SCALE};
-  var el = document.querySelector('.sheet');
-  if (!el) return;
-  function fit() {
-    try {
-      var h = el.getBoundingClientRect().height;
-      if (h > UTIL + 1) {
-        var next = Math.max(FLOOR, UTIL / h);
-        el.style.setProperty('--fit-scale', String(next));
-        el.style.setProperty('--fit-width', (100 / next) + '%');
-        el.classList.add('fit-applied');
-      }
-    } catch (e) { /* medição indisponível: mantém escala determinística */ }
-  }
-  function ready() {
-    if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fit); }
-    if (window.requestAnimationFrame) { requestAnimationFrame(fit); } else { fit(); }
-  }
-  if (document.readyState === 'complete') ready();
-  else window.addEventListener('load', ready);
-  var btn = document.querySelector('.toolbar button');
-  if (btn) btn.addEventListener('click', fit);
-})();
-</script>
-<style>
-@media print {
-  .fit-applied { transform: scale(var(--fit-scale)); transform-origin: top left; width: var(--fit-width); }
-}
-</style>
 </body>
 </html>`
 }
