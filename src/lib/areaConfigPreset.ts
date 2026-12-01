@@ -630,6 +630,14 @@ export function useAreaConfigPreset(params: {
           : prev || {}
         // 2) aplica o preset novo sobre o estado MAIS RECENTE (só campos vazios)
         const patch = buildPresetPatch(base, merged)
+        // Compressores: a QUANTIDADE configurada pelo Admin (compressor_count) é
+        // estrutura, não dado digitado — define exatamente quantas colunas de
+        // compressor o editor renderiza, inclusive substituindo a contagem que
+        // tenha ficado de outra área (o clearStale já zerou a antiga).
+        const presetCount = Number(merged.compressor_count) || 0
+        if (presetCount > 0) {
+          patch.compressor_count = presetCount
+        }
         return { ...base, ...patch, [AREA_CONFIG_SNAPSHOT_FIELD]: JSON.stringify(combined) }
       })
     })()
