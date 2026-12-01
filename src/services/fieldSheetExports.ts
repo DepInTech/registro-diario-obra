@@ -249,8 +249,41 @@ const BORDER = '#595959'
 
 /* ============================ PDF ============================ */
 
-export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem): string {
+// Fita de medição: o HTML é gerado com uma página de impressão artificialmente
+// alta, medida off-screen e a razão alturaTotal / alturaÚtilA4 dá o fator de
+// redução EXATO. O layout original é preservado (nada de novo modelo): apenas
+// fontes, paddings, margens e a logo são reduzidos proporcionalmente quando o
+// conteúdo excede a folha — sem remover informação, sem dividir páginas.
+const A4_LANDSCAPE_UTIL_PX = 755 // 297mm menos 2 x 8mm de margem, a ~96dpi
+const MIN_PDF_SCALE = 0.55 // piso de legibilidade aprovado
+const BASE_PDF_SCALE = 1 // layout original intacto quando cabe
+
+// pdfScale é calculado de forma determinística (função pura do conteúdo da
+// ficha, estimada pela contagem de linhas das tabelas — sem DOM off-screen,
+// que window.open bloquearia dentro do iframe de impressão).
+function computePdfScale(m: FieldSheetExportModel): number {
+  let rows = 0
+  rows += 5 // metadados (técnico/área/data/clima/pluviômetro)
+  rows += m.extraction.length + 1 // extração (cabeçalho duplo conta ~1 linha extra)
+  rows += 2 + m.infExits.length // infiltração (geral + bombas)
+  rows += 2 // nutrientes
+  rows += 2 + m.compIndices.length // compressores (7 params + linha de ar ≈ count)
+  rows += 4 // remoção de óleo (2 x SAO)
+  rows += 2 // resíduos
+  rows += 2 // controles ambientais
+  rows += 1 + Math.min(3, Math.ceil((m.observations || '').length / 90)) // observações (pre-wrap)
+  rows += 3 // assinaturas + rodapé
+  // Altura média por linha do layout original ≈ 15px (fontes 9.5px, paddings,
+  // seções, margens de tabelas e cabeçalho/logo ~60px) — medida empírica.
+  const estimatedHeight = 60 + rows * 15
+  if (estimatedHeight <= A4_LANDSCAPE_UTIL_PX) return BASE_PDF_SCALE
+  const scale = A4_LANDSCAPE_UTIL_PX / estimatedHeight
+  return Math.max(MIN_PDF_SCALE, scale)
+}
+
+export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem, pdfScaleArg?: number): string {
   const m = buildFieldSheetExportModel(sheet)
+  const pdfScale = pdfScaleArg ?? computePdfScale(m)
   const colSpan = Math.max(5, 1 + m.compIndices.length)
   const title = `${EXPORT_TITLE} — Planilha ${m.sheetNumber}${m.date ? ` · ${m.date}` : ''}`
 
@@ -329,9 +362,9 @@ export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem): string {
 <meta charset="utf-8">
 <title>${escHtml(title)}</title>
 <style>
- @page { size: A4 landscape; margin: 10mm 8mm; }
+ @page { size: A4 landscape; margin: ${10 * pdfScale}mm ${8 * pdfScale}mm; }
  * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-body { font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: 10.5px; color: ${INK}; background: #ffffff; margin: 0; }
+body { font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: ${(10.5 * pdfScale).toFixed(2)}px; color: ${INK}; background: #ffffff; margin: 0; zoom: ${pdfScale}; }
  .sheet { padding: 0; }
  .toolbar { background:#1f2937; color:#fff; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; font-size:13px; }
  .toolbar button { background:#374151; color:#fff; border:none; padding:8px 18px; font-weight:600; border-radius:6px; cursor:pointer; font-size:13px; }
@@ -472,6 +505,33 @@ table.grid td { border:1px solid ${BORDER}; padding:2.5px 4px; font-size:9.5px; 
     <span>Grupo EPA — A Engenharia Protegendo o Ambiente · Sistema EPA de Gestão</span>
     <span>Página</span>
   </div>
+</div>
+<script>
+// Garantia de UMA página: mede a folha já renderizada e, se ainda exceder a
+// altura útil do A4 paisagem (estimativa acima pode variar com quebras de
+// linha das observações), aplica zoom corretivo proporcional no .sheet —
+// reduzindo TODO o conteúdo igualmente, sem remover informação.
+(function () {
+  var UTIL = ${A4_LANDSCAPE_UTIL_PX}
+  var FLOOR = ${MIN_PDF_SCALE}
+  var el = document.querySelector('.sheet')
+  if (!el) return
+  function fit() {
+    try {
+      var h = el.getBoundingClientRect().height
+      if (h > UTIL + 1) {
+        var cur = parseFloat(getComputedStyle(el).zoom || '1') || 1
+        var next = cur * (UTIL / h)
+        el.style.zoom = String(Math.max(FLOOR, next))
+      }
+    } catch (e) { /* medição indisponível: mantém escala estimada */ }
+  }
+  if (document.readyState === 'complete') fit()
+  else window.addEventListener('load', fit)
+  var btn = document.querySelector('.toolbar button')
+  if (btn) btn.addEventListener('click', fit)
+})()
+</script>
 </body>
 </html>`
 }

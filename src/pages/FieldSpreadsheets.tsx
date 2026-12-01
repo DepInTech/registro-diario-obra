@@ -778,23 +778,12 @@ export function FieldSpreadsheets({ query }: { query: string }) {
             baseFilled.nutrient_ureia_kg !== ''
           ? baseFilled.nutrient_ureia_kg
           : ('' as any)
+    // SEM chaves de compressor predefinidas (horimetro1/pressao1/...): a seção de
+    // Compressores da planilha nova inicia VAZIA — os compressores entram só via
+    // preset da área selecionada (compressor_count) ou quando o Técnico/Admin
+    // preenche/adiciona um explicitamente. Chaves vazias predefinidas faziam o
+    // getCompressorIndices derivar a base fixa [1,2] em toda ficha nova.
     const inheritedCompressorData = {
-      horimetro1: '',
-      horimetro2: '',
-      pressao1: '',
-      pressao2: '',
-      drenagem1: '',
-      drenagem2: '',
-      tempoDesligado1: '',
-      tempoDesligado2: '',
-      filtroAr1: '',
-      filtroAr2: '',
-      nivelOleo1: '',
-      nivelOleo2: '',
-      trocaOleo1: '',
-      trocaOleo2: '',
-      linhaAr1: '',
-      linhaAr2: '',
       ...(baseFilled.compressor_data || {}),
       ...(baseSheetField?.compressor_data || {}),
     }
@@ -1986,7 +1975,21 @@ function FieldFullEditor({
   // - Sem área configurada: apenas os compressores realmente presentes nos dados
   //   persistidos ou adicionados nesta sessão pelo botão "Adicionar Compressor".
   const activeCompressorIndices = useMemo(() => {
-    const list = getCompressorIndices(formData.compressor_data)
+    // Só contam chaves com VALOR preenchido: chave vazia persistida (p.ex.
+    // "horimetro1: ''" herdada de fichas antigas) NÃO cria compressor. Sem isso,
+    // fichas antigas exibiam a base fixa [1,2] mesmo com a área configurada
+    // para outra quantidade — e a troca de área não limpava o excedente.
+    const compMap = (formData.compressor_data || {}) as Record<string, any>
+    const filledIndices = new Set<number>()
+    for (const key of Object.keys(compMap)) {
+      const match = key.match(/\d+$/)
+      if (!match) continue
+      const num = parseInt(match[0], 10)
+      if (isNaN(num) || num < 1 || num > 100) continue
+      const val = compMap[key]
+      if (val !== undefined && val !== null && String(val).trim() !== '') filledIndices.add(num)
+    }
+    const list = Array.from(filledIndices).sort((a, b) => a - b)
     const maxInMap = list.length > 0 ? Math.max(...list) : 0
     const presetCount = Number(areaConfigSnapshot?.presetFields?.compressor_count) || 0
     const totalMax = Math.max(maxInMap, extraCompCount, presetCount)
@@ -4856,6 +4859,10 @@ export function printFieldSheet(sheet: OfflineFieldSheetItem) {
     doc.write(html)
     doc.close()
     iframe.contentWindow?.focus()
+    // O script de auto-ajuste dentro do HTML precisa de janela com dimensões
+    // reais para medir .sheet (iframe 0x0 mede altura ~0 e não ajusta).
+    iframe.style.width = '900px'
+    iframe.style.height = '800px'
     window.setTimeout(() => {
       iframe.contentWindow?.print()
     }, 400)
