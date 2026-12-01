@@ -272,7 +272,13 @@ const BORDER = '#595959'
 // linhas largas (não 5 estreitas), espaçamentos verticais mínimos entre
 // seções, alturas de linha compactas e colunas dimensionadas à largura real
 // da página. A escala só entra como rede de segurança para fichas muito longas.
-const A4_LANDSCAPE_UTIL_PX = 1052 // 297mm - 2 x 8mm de margem ≈ 1052px de CSS a 96dpi
+//
+// CAUSA RAIZ DO BUG "2ª PÁGINA" (corrigido): a constante antiga usava 1052px
+// como "altura útil", mas 1052px é a LARGURA do A4 paisagem (297mm). A ALTURA
+// útil real (210mm menos 2x8mm de margem) é ≈ 734px — com 1052px o código
+// acreditava que a folha cabia (e emitia escala 1, sem redução) quando o
+// conteúdo transbordava para a 2ª página física.
+const A4_LANDSCAPE_UTIL_PX = 734 // 210mm (altura do A4 paisagem) - 2 x 8mm de margem ≈ 734px de CSS a 96dpi
 const MIN_PDF_SCALE = 0.75 // piso de legibilidade (rede de segurança)
 const BASE_PDF_SCALE = 1 // layout base quando o conteúdo cabe
 const SCALE_SAFETY = 1.02 // folga para arredondamentos do motor de impressão
@@ -307,6 +313,19 @@ export const SHEET_PDF_METRICS = {
   metaGap: 4,
   footerGap: 5,
   footerPadY: 3,
+  // Folga por linha de dados (sub-pixel, bordas de collapse, arredondamento).
+  rowSlop: 0.5,
+  // Largura útil ≈ 1036px de CSS; Calibri 11px médio ≈ 5.2px/car → ~199
+  // caracteres. 100 é conservador (texto pode ter maiúsculas/espaços largos).
+  obsCharsPerLine: 100,
+  // Cabeçalhos com horário ("Hidrômetro (Manhã) — 07:30") podem quebrar em 2
+  // linhas: 1 linha extra por grupo (extração e infiltração), não por coluna.
+  thHeadWrap: 1,
+  // Bloco "PLANILHA Nº": n-label (7.5px*1.2) + n-value (18px*1.15) + n-date
+  // (10px*1.2), sem padding/borda próprios — o pai .doc-num tem só
+  // padding-left. Usado para estimar a altura REAL do cabeçalho (o bloco
+  // direito pode dominar sobre a logo).
+  numBlockH: Math.round(7.5 * 1.2 + 18 * 1.15 + 10 * 1.2),
 } as const
 
 // Altura NATURAL (escala 1) estimada da folha, em px de CSS, a partir das
@@ -322,18 +341,20 @@ export function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
   const metaRow = M.metaPadY * 2 + rowText + 2
 
   let h = 0
-  // Cabeçalho com a logo oficial (logo 48px domina a altura do bloco)
-  h += M.logoH + M.headerPadY * 2 + M.headerBorder * 2 + M.headerGap
+  // Cabeçalho com a logo oficial: a logo (48px) domina, mas o bloco "PLANILHA
+  // Nº" à direita pode ser mais alto que 48+12 de padding — usa o maior dos dois.
+  const headerBlock = Math.max(M.logoH + M.headerPadY * 2 + M.headerBorder * 2, M.numBlockH)
+  h += headerBlock + M.headerGap
   // Metadados (3 linhas largas: técnico/área, data/clima, pluviômetro/horário)
   h += 3 * metaRow + M.metaGap
   // 1. Extração (seção + cabeçalho + N poços)
-  h += secRow + thRow + m.extraction.length * dataRow + M.tableGap
+  h += secRow + thRow + m.extraction.length * (dataRow + M.rowSlop) + M.tableGap
   // 2. Infiltração (seção + cabeçalho + geral + saídas + bombas)
-  h += secRow + thRow + (2 + m.infExits.length) * dataRow + M.tableGap
+  h += secRow + thRow + (2 + m.infExits.length) * (dataRow + M.rowSlop) + M.tableGap
   // 3. Nutrientes
   h += secRow + thRow + dataRow + M.tableGap
   // 4. Compressores (seção + cabeçalho + 7 parâmetros + linha de ar)
-  h += secRow + thRow + (COMP_PARAM_SPECS.length + 1) * dataRow + M.tableGap
+  h += secRow + thRow + (COMP_PARAM_SPECS.length + 1) * (dataRow + M.rowSlop) + M.tableGap
   // 5. Remoção de óleo (seção + 2 x [subseção + dados])
   h += secRow + 2 * (secRow + dataRow) + M.tableGap
   // 6. Resíduos
@@ -342,20 +363,23 @@ export function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
   h += secRow + dataRow + M.tableGap
   // 8. Observações (seção + 1 linha; quebras contadas abaixo)
   h += secRow + dataRow + M.tableGap
-  // Observações longas quebram em ~110 caracteres por linha na largura útil
-  const obsLines = Math.max(1, Math.ceil((m.observations || '').length / 110))
+  // Observações longas quebram em ~100 caracteres por linha na largura útil
+  const obsLines = Math.max(1, Math.ceil((m.observations || '').length / M.obsCharsPerLine))
   h += Math.max(0, obsLines - 1) * dataRow
-  // Cabeçalhos que carregam horário podem quebrar em 2 linhas (folga)
-  if (m.morningTime || m.afternoonTime || m.infMorningTime || m.infAfternoonTime) {
-    h += 2 * thText
-  }
+  // Cabeçalhos que carregam horário podem quebrar em 2 linhas (folga por grupo)
+  let thWrapRows = 0
+  if (m.morningTime || m.afternoonTime) thWrapRows += M.thHeadWrap
+  if (m.infMorningTime || m.infAfternoonTime) thWrapRows += M.thHeadWrap
+  h += thWrapRows * thText
   // Rodapé ÚNICO
   h += M.footerGap + M.footerPadY * 2 + M.footerFont * M.lineHeight + 1
   return h
 }
 
 // Fator de escala determinístico: razão entre a altura útil do A4 paisagem e a
-// altura natural estimada (com folga de 5% para arredondamentos do motor).
+// altura natural estimada (com folga de 2% para arredondamentos do motor).
+// A linha de segurança garante que, mesmo com micro-divergências (bordas de
+// collapse, sub-pixel), a folha impressa nunca transbore para uma 2ª página.
 // Apenas fichas excepcionalmente longas recebem escala < 1; ficha normal
 // imprime no layout base, com fontes grandes.
 export function computePdfScale(m: FieldSheetExportModel): number {
