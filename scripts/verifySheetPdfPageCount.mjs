@@ -4,9 +4,12 @@
 // Como não há Chromium em headless neste ambiente, a prova é feita por
 // ANÁLISE DO HTML EMITIDO PELO PRÓPRIO MÓDULO de exportação: conta linha a
 // linha (tr/th/td, paddings, gaps, bordas) a altura que o Chrome vai renderizar
-// e compara com a altura útil do A4 paisagem (210mm - 2x8mm de margem = 734px).
-// O estimador oficial do módulo (estimateUnscaledHeightPx) é usado como segunda
-// prova, e as duas devem convergir (tolerância 12%).
+// e compara com a altura útil do A4 RETRATO (297mm - 2x8mm de margem ≈ 1063px).
+// O layout é em DUAS COLUNAS (folha física): seção 1 à esquerda, seções 2–5 à
+// direita, seções 6–8 atravessando as duas embaixo — a altura que decide a
+// paginação é a MAIOR das duas colunas. O estimador oficial do módulo
+// (estimateUnscaledHeightPx) é usado como segunda prova, e as duas devem
+// convergir (tolerância 12%).
 
 import ts from 'typescript'
 import { readFileSync } from 'node:fs'
@@ -88,33 +91,67 @@ try {
 }
 
 const M = SHEET_PDF_METRICS
-const A4_UTIL_PX = Math.floor((210 - 2 * 8) * (96 / 25.4)) // 734 px (altura útil A4 paisagem = 210mm - 2x8mm)
+// A4 RETRATO: altura útil = 297mm - 2x8mm de margem ≈ 1063 px de CSS a 96 dpi.
+const A4_UTIL_PX = Math.floor((297 - 2 * 8) * (96 / 25.4))
+const COL_GAP_PX = 8 // deve espelhar COLUMN_GAP_PX do módulo
 
 // Contagem linha a linha do HTML EMITIDO (prova independente da estimativa
-// oficial do módulo). Conta todos os <tr> por classe/tipo, e soma header, gaps
-// e rodapé com as MESMAS métricas do CSS emitido.
+// oficial do módulo), respeitando o layout em DUAS COLUNAS: a altura que
+// decide a paginação é a MAIOR entre coluna esquerda (seção 1) e direita
+// (seções 2–5), mais as seções 6–8 (largura total) abaixo.
 function naturalFromHtml(html, model) {
-  const rows = (html.match(/<tr[ >]/g) || []).length
-  const thRows = (html.match(/<tr>\s*<th/g) || []).length
-  const secRows = (html.match(/class="sec"/g) || []).length
-  const subRows = (html.match(/class="sub"/g) || []).length
-  const metaRowCount = (html.match(/<table class="grid meta">[\s\S]*?<\/table>/g) || [''])
-    .map((t) => (t.match(/<tr[ >]/g) || []).length)
-    .reduce((a, b) => a + b, 0)
   const headerBlock = Math.max(M.logoH + M.headerPadY * 2 + M.headerBorder * 2, M.numBlockH)
+  const dataRowH = M.cellPadY * 2 + M.cellFont * M.lineHeight + 2 + M.rowSlop
+  const thRowH = M.thPadY * 2 + M.thFont * M.lineHeight + 2
+  const secRowH = M.secPadY * 2 + M.cellFont * M.lineHeight + 2
+  const subRowH = M.secPadY * 2 + M.cellFont * M.lineHeight + 2
+  const metaRowH = M.metaPadY * 2 + M.cellFont * M.lineHeight + 2
+
+  const tables = html.match(/<table class="grid[^"]*">[\s\S]*?<\/table>/g) || []
+
+  // Metadados: primeira tabela (class meta) atravessa a largura toda.
+  const metaTables = tables.filter((t) => t.includes('class="grid meta"'))
+  const colTables = tables.filter((t) => !t.includes('class="grid meta"'))
+
+  // Tabelas da coluna esquerda: seção 1 (Extração). Tabelas da direita: 2–5.
+  // Tabelas de largura total: 6–8 (aparecem DEPOIS do fechamento do par de
+  // colunas). Identifica pelo texto do título de seção.
+  const isSection = (t, n) => new RegExp(`>${n}\\. `).test(t)
+  const leftTables = colTables.filter((t) => isSection(t, 1))
+  const rightTables = colTables.filter((t) => [2, 3, 4, 5].some((n) => isSection(t, n)))
+  const fullTables = colTables.filter((t) => [6, 7, 8].some((n) => isSection(t, n)))
+
+  const tableHeight = (t) => {
+    const trs = (t.match(/<tr[ >]/g) || []).length
+    const thRows = (t.match(/<tr>\s*<th/g) || []).length
+    const secRows = (t.match(/class="sec"/g) || []).length
+    const subRows = (t.match(/class="sub"/g) || []).length
+    const dataRows = trs - thRows - secRows - subRows
+    let h = dataRows * dataRowH
+    h += thRows * thRowH
+    h += secRows * secRowH
+    h += subRows * subRowH
+    // Folga de quebra em cabeçalhos que carregam horário (por grupo).
+    if (/Hidrômetro \(Manhã\)/.test(t) && (model.morningTime || model.afternoonTime))
+      h += M.thHeadWrap * M.thFont * M.lineHeight
+    if (/Manhã/.test(t) && (model.infMorningTime || model.infAfternoonTime))
+      h += M.thHeadWrap * M.thFont * M.lineHeight
+    return h + M.tableGap
+  }
+
   let h = headerBlock + M.headerGap
-  h +=
-    (rows - thRows - secRows - subRows - metaRowCount) *
-    (M.cellPadY * 2 + M.cellFont * M.lineHeight + 2 + M.rowSlop)
-  h += metaRowCount * (M.metaPadY * 2 + M.cellFont * M.lineHeight + 2)
-  h += thRows * (M.thPadY * 2 + M.thFont * M.lineHeight + 2)
-  h += secRows * (M.secPadY * 2 + M.cellFont * M.lineHeight + 2)
-  h += subRows * (M.secPadY * 2 + M.cellFont * M.lineHeight + 2)
-  h += (html.match(/<table class="grid/g) || []).length * M.tableGap
-  let thWrapRows = 0
-  if (model.morningTime || model.afternoonTime) thWrapRows += M.thHeadWrap
-  if (model.infMorningTime || model.infAfternoonTime) thWrapRows += M.thHeadWrap
-  h += thWrapRows * (M.thFont * M.lineHeight)
+  h += metaTables.reduce((a, t) => a + (t.match(/<tr[ >]/g) || []).length * metaRowH, 0) + M.metaGap
+
+  const leftH = leftTables.reduce((a, t) => a + tableHeight(t), 0)
+  const rightH = rightTables.reduce((a, t) => a + tableHeight(t), 0)
+  h += Math.max(leftH, rightH) + COL_GAP_PX
+
+  h += fullTables.reduce((a, t) => a + tableHeight(t), 0)
+
+  // Observações longas quebram em ~obsCharsPerLine caracteres por linha.
+  const obsLines = Math.max(1, Math.ceil((model.observations || '').length / M.obsCharsPerLine))
+  h += Math.max(0, obsLines - 1) * dataRowH
+
   h += M.footerGap + M.footerPadY * 2 + M.footerFont * M.lineHeight + 1
   return h
 }
@@ -129,7 +166,7 @@ const assert = (cond, label, extra) => {
 
 console.log('=== Prova determinística: contagem de páginas do PDF da Planilha de Campo ===')
 console.log(
-  `Altura útil do A4 paisagem (210mm - 2x8mm de margem): ${A4_UTIL_PX} px de CSS a 96 dpi`,
+  `Formato: A4 RETRATO (em pé) — altura útil (297mm - 2x8mm de margem): ${A4_UTIL_PX} px de CSS a 96 dpi`,
 )
 
 for (const [label, cfg] of [
@@ -166,7 +203,9 @@ for (const [label, cfg] of [
   const finalHeight = natural * scale
   const finalByHtml = naturalByHtml * scale
   console.log(`Altura natural (estimativa oficial do módulo): ${natural.toFixed(1)} px`)
-  console.log(`Altura natural (contagem linha-a-linha do HTML): ${naturalByHtml.toFixed(1)} px`)
+  console.log(
+    `Altura natural (contagem linha-a-linha do HTML, 2 colunas): ${naturalByHtml.toFixed(1)} px`,
+  )
   if (Math.abs(natural - naturalByHtml) / natural > 0.12) {
     failures++
     console.log(
@@ -177,7 +216,7 @@ for (const [label, cfg] of [
   console.log(`Altura final com escala (estimativa oficial): ${finalHeight.toFixed(1)} px`)
   console.log(`Altura final com escala (contagem do HTML): ${finalByHtml.toFixed(1)} px`)
 
-  // Página única — as DUAS provas devem caber na altura útil do A4 paisagem.
+  // Página única — as DUAS provas devem caber na altura útil do A4 retrato.
   assert(
     finalHeight <= A4_UTIL_PX,
     `${label}: conteúdo cabe em EXATAMENTE 1 página (estimativa do módulo)`,
@@ -204,6 +243,7 @@ for (const [label, cfg] of [
 
   // Estrutura obrigatória.
   assert(html.includes('alt="Logo Grupo EPA"'), 'logo oficial presente no cabeçalho')
+  assert(/size:\s*A4 portrait/.test(html), '@page é A4 portrait (retrato)')
   for (const s of [1, 2, 3, 4, 5, 6, 7, 8]) {
     assert(new RegExp(`>${s}\\. `).test(html), `seção ${s} presente no HTML`)
   }
@@ -219,4 +259,4 @@ if (failures > 0) {
   console.error(`\nPROVA FALHOU: ${failures} verificação(ões) não passaram.`)
   process.exit(1)
 }
-console.log('\nPROVA PASSOU: exatamente 1 página A4 paisagem, com escala e estrutura validadas.')
+console.log('\nPROVA PASSOU: exatamente 1 página A4 RETRATO, com escala e estrutura validadas.')

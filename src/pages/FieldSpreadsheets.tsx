@@ -4828,8 +4828,8 @@ function SectionHeader({
 }
 
 export function printFieldSheet(sheet: OfflineFieldSheetItem) {
-  // HTML profissional (A4 paisagem, logo, cabeçalhos repetidos, cores neutras)
-  // gerado exclusivamente por src/services/fieldSheetExports.ts.
+  // HTML profissional (A4 RETRATO em 2 colunas, logo, cores neutras) gerado
+  // exclusivamente por src/services/fieldSheetExports.ts.
   const html = buildFieldSheetPdfHtml(sheet)
   const win = window.open('', '_blank')
   if (win) {

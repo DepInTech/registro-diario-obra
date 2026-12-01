@@ -3,13 +3,15 @@
  *
  * Regras do usuário: fundo branco, textos pretos e cinzas neutros — nenhuma
  * faixa verde, fundo colorido ou cor decorativa. Somente a logo original traz
- * cor ao documento. PDF em A4 paisagem, sempre em UMA página.
+ * cor ao documento. PDF em A4 RETRATO (em pé), sempre em UMA página.
  *
- * Layout rework (apresentação): fontes maiores e legíveis, aproveitamento real
- * da folha (largura e altura), espaçamentos verticais mínimos entre seções,
- * colunas dimensionadas à largura da página, UM único rodapé discreto e sem
- * espaço de assinatura. O fator de escala --s permanece apenas como REDE DE
- * SEGURANÇA para fichas excepcionalmente longas (piso de legibilidade).
+ * Layout retrato (segue a folha física de referência): coluna ESQUERDA com a
+ * seção 1 (Extração/Volume Bombeado); coluna DIREITA com as seções 2
+ * (Infiltração), 3 (Nutrientes), 4 (Compressores) e 5 (Remoção de Óleo);
+ * seções 6 (Resíduos), 7 (Controles Ambientais e 5S) e 8 (Observações)
+ * atravessando a largura toda embaixo. Rodapé único discreto e sem espaço de
+ * assinatura. O fator de escala --s continua como rede de segurança (piso 0,5)
+ * para fichas com muitos poços.
  */
 import type { OfflineFieldSheetItem } from '@/services/offlineStorage'
 import { EPA_LOGO_BASE64 } from '@/components/epaLogoBase64'
@@ -268,20 +270,22 @@ const BORDER = '#595959'
 // no tamanho original e a fragmentação ocorre pelo box NÃO transformado).
 //
 // Rework de apresentação: o layout base (escala 1) foi reorganizado para que
-// uma ficha NORMAL caiba em 1 página com fontes GRANDES — metadados em 3
-// linhas largas (não 5 estreitas), espaçamentos verticais mínimos entre
-// seções, alturas de linha compactas e colunas dimensionadas à largura real
-// da página. A escala só entra como rede de segurança para fichas muito longas.
+// uma ficha NORMAL caiba em 1 página com fontes GRANDES — colunas dimensionadas
+// à largura real da página, espaçamentos verticais mínimos entre seções e
+// alturas de linha compactas. A escala só entra como rede de segurança para
+// fichas muito longas.
 //
-// CAUSA RAIZ DO BUG "2ª PÁGINA" (corrigido): a constante antiga usava 1052px
-// como "altura útil", mas 1052px é a LARGURA do A4 paisagem (297mm). A ALTURA
-// útil real (210mm menos 2x8mm de margem) é ≈ 734px — com 1052px o código
-// acreditava que a folha cabia (e emitia escala 1, sem redução) quando o
-// conteúdo transbordava para a 2ª página física.
-const A4_LANDSCAPE_UTIL_PX = 734 // 210mm (altura do A4 paisagem) - 2 x 8mm de margem ≈ 734px de CSS a 96dpi
+// A4 RETRATO (folha física em pé): largura 210mm, altura 297mm. Com margens de
+// 8mm, a largura útil é ≈ 734px e a altura útil ≈ 1063px de CSS a 96dpi.
+// Como a seção 1 (poços) fica ao lado das seções 2–5, a ALTURA que decide a
+// paginação é a MAIOR das duas colunas (não a soma) — fichas com mais poços
+// crescem só na coluna esquerda, e a rede de segurança recalcula --s.
+const A4_PORTRAIT_UTIL_W_PX = Math.floor((210 - 2 * 8) * (96 / 25.4)) // largura útil (210mm - 2x8mm) ≈ 734px
+const A4_PORTRAIT_UTIL_H_PX = Math.floor((297 - 2 * 8) * (96 / 25.4)) // altura útil (297mm - 2x8mm) ≈ 1063px
 const MIN_PDF_SCALE = 0.5 // piso de legibilidade (orientação do usuário: ~0,5); abaixo disso a ficha não cabe em 1 página
 const BASE_PDF_SCALE = 1 // layout base quando o conteúdo cabe
 const SCALE_SAFETY = 1.02 // folga para arredondamentos do motor de impressão
+const COLUMN_GAP_PX = 8 // vão entre as duas colunas (esquerda/direita)
 
 // Constantes ÚNICAS do layout do PDF: usadas tanto para EMITIR o CSS (tudo
 // multiplicado pelo fator) quanto para ESTIMAR a altura natural — assim o
@@ -318,6 +322,8 @@ export const SHEET_PDF_METRICS = {
   // Largura útil ≈ 1036px de CSS; Calibri 11px médio ≈ 5.2px/car → ~199
   // caracteres. 100 é conservador (texto pode ter maiúsculas/espaços largos).
   obsCharsPerLine: 100,
+  // Largura útil ≈ 734px (A4 RETRATO, margens 8mm); Calibri 11px médio ≈
+  // 5.2px/car → ~141 caracteres. 100 é conservador.
   // Cabeçalhos com horário ("Hidrômetro (Manhã) — 07:30") podem quebrar em 2
   // linhas: 1 linha extra por grupo (extração e infiltração), não por coluna.
   thHeadWrap: 1,
@@ -329,8 +335,11 @@ export const SHEET_PDF_METRICS = {
 } as const
 
 // Altura NATURAL (escala 1) estimada da folha, em px de CSS, a partir das
-// MESMAS constantes do CSS emitido. Conta linha por linha de cada seção e
-// adiciona folga para quebras de texto (cabeçalhos com horário, observações).
+// MESMAS constantes do CSS emitido. O layout é em DUAS COLUNAS (como a folha
+// física): a coluna esquerda tem a seção 1 (poços) e a direita as seções 2–5;
+// as seções 6–8 atravessam as duas. A altura que decide a paginação é a MAIOR
+// das duas colunas — conta linha por linha de cada lado e adiciona folga para
+// quebras de texto (cabeçalhos com horário, observações).
 export function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
   const M = SHEET_PDF_METRICS
   const rowText = M.cellFont * M.lineHeight
@@ -339,24 +348,42 @@ export function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
   const thRow = M.thPadY * 2 + thText + 2
   const secRow = M.secPadY * 2 + rowText + 2
   const metaRow = M.metaPadY * 2 + rowText + 2
+  const subRow = M.secPadY * 2 + rowText + 2
 
-  let h = 0
   // Cabeçalho com a logo oficial: a logo (48px) domina, mas o bloco "PLANILHA
   // Nº" à direita pode ser mais alto que 48+12 de padding — usa o maior dos dois.
   const headerBlock = Math.max(M.logoH + M.headerPadY * 2 + M.headerBorder * 2, M.numBlockH)
-  h += headerBlock + M.headerGap
+  let h = headerBlock + M.headerGap
   // Metadados (3 linhas largas: técnico/área, data/clima, pluviômetro/horário)
   h += 3 * metaRow + M.metaGap
-  // 1. Extração (seção + cabeçalho + N poços)
-  h += secRow + thRow + m.extraction.length * (dataRow + M.rowSlop) + M.tableGap
-  // 2. Infiltração (seção + cabeçalho + geral + saídas + bombas)
-  h += secRow + thRow + (2 + m.infExits.length) * (dataRow + M.rowSlop) + M.tableGap
+
+  // Coluna ESQUERDA: 1. Extração (seção + cabeçalho + N poços). Cabeçalhos que
+  // carregam horário podem quebrar em 2 linhas (folga por grupo).
+  const leftH =
+    secRow +
+    thRow +
+    m.extraction.length * (dataRow + M.rowSlop) +
+    M.tableGap +
+    M.thHeadWrap * thText
+
+  // Coluna DIREITA: 2. Infiltração + 3. Nutrientes + 4. Compressores + 5. Óleo.
+  let rightH = 0
+  // 2. Infiltração (seção + cabeçalho + geral + saídas + 2 linhas de pressão)
+  rightH += secRow + thRow + (3 + m.infExits.length) * (dataRow + M.rowSlop) + M.tableGap
   // 3. Nutrientes
-  h += secRow + thRow + dataRow + M.tableGap
+  rightH += secRow + thRow + dataRow + M.tableGap
   // 4. Compressores (seção + cabeçalho + 7 parâmetros + linha de ar)
-  h += secRow + thRow + (COMP_PARAM_SPECS.length + 1) * (dataRow + M.rowSlop) + M.tableGap
-  // 5. Remoção de óleo (seção + 2 x [subseção + dados])
-  h += secRow + 2 * (secRow + dataRow) + M.tableGap
+  rightH += secRow + thRow + (COMP_PARAM_SPECS.length + 1) * (dataRow + M.rowSlop) + M.tableGap
+  // 5. Remoção de óleo (seção + 2 x [subseção + 2 linhas: volume e data])
+  rightH += secRow + 2 * (subRow + 2 * dataRow) + M.tableGap
+  // Cabeçalhos que carregam horário podem quebrar em 2 linhas (folga por grupo)
+  let thWrapRight = 0
+  if (m.infMorningTime || m.infAfternoonTime) thWrapRight += M.thHeadWrap
+  rightH += thWrapRight * thText
+
+  h += Math.max(leftH, rightH) + COLUMN_GAP_PX
+
+  // Seções 6–8 atravessam as duas colunas (largura total).
   // 6. Resíduos
   h += secRow + thRow + dataRow + M.tableGap
   // 7. Controles ambientais
@@ -366,17 +393,12 @@ export function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
   // Observações longas quebram em ~100 caracteres por linha na largura útil
   const obsLines = Math.max(1, Math.ceil((m.observations || '').length / M.obsCharsPerLine))
   h += Math.max(0, obsLines - 1) * dataRow
-  // Cabeçalhos que carregam horário podem quebrar em 2 linhas (folga por grupo)
-  let thWrapRows = 0
-  if (m.morningTime || m.afternoonTime) thWrapRows += M.thHeadWrap
-  if (m.infMorningTime || m.infAfternoonTime) thWrapRows += M.thHeadWrap
-  h += thWrapRows * thText
   // Rodapé ÚNICO
   h += M.footerGap + M.footerPadY * 2 + M.footerFont * M.lineHeight + 1
   return h
 }
 
-// Fator de escala determinístico: razão entre a altura útil do A4 paisagem e a
+// Fator de escala determinístico: razão entre a altura útil do A4 RETRATO e a
 // altura natural estimada (com folga de 2% para arredondamentos do motor).
 // A linha de segurança garante que, mesmo com micro-divergências (bordas de
 // collapse, sub-pixel), a folha impressa nunca transbore para uma 2ª página.
@@ -384,23 +406,23 @@ export function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
 // imprime no layout base, com fontes grandes.
 export function computePdfScale(m: FieldSheetExportModel): number {
   const natural = estimateUnscaledHeightPx(m) * SCALE_SAFETY
-  if (natural <= A4_LANDSCAPE_UTIL_PX) return BASE_PDF_SCALE
-  return Math.max(MIN_PDF_SCALE, A4_LANDSCAPE_UTIL_PX / natural)
+  if (natural <= A4_PORTRAIT_UTIL_H_PX) return BASE_PDF_SCALE
+  return Math.max(MIN_PDF_SCALE, A4_PORTRAIT_UTIL_H_PX / natural)
 }
 
 export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem, pdfScaleArg?: number): string {
   const m = buildFieldSheetExportModel(sheet)
   const s = pdfScaleArg ?? computePdfScale(m)
   const M = SHEET_PDF_METRICS
-  // Grade compartilhada: 6 colunas na ficha comum (até 5 compressores) e
-  // 1 + N compressores quando a área tiver mais. Sempre usa 100% da largura.
-  const colSpan = Math.max(6, 1 + m.compIndices.length)
   const title = `${EXPORT_TITLE} — Planilha ${m.sheetNumber}${m.date ? ` · ${m.date}` : ''}`
 
   // Todos os tamanhos do layout em função do fator de escala s.
   const f = (v: number) => String(Math.round(v * 1000) / 1000)
   const style = {
-    page: `size: A4 landscape; margin: ${M.pageMarginYmm}mm ${M.pageMarginXmm}mm;`,
+    page: `size: A4 portrait; margin: ${M.pageMarginYmm}mm ${M.pageMarginXmm}mm;`,
+    cols: `display:flex; align-items:flex-start; gap:${f(COLUMN_GAP_PX * s)}px;`,
+    colLeft: `flex:0 0 54%; min-width:0;`,
+    colRight: `flex:1; min-width:0;`,
     body: `font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: ${f(M.baseFont * s)}px; color: ${INK}; background: #ffffff; margin: 0;`,
     header: `display:flex; align-items:center; gap:${f(10 * s)}px; border:${f(M.headerBorder)}px solid ${INK}; padding:${f(M.headerPadY * s)}px ${f(M.headerPadX * s)}px; margin-bottom:${f(M.headerGap * s)}px;`,
     logo: `height:${f(M.logoH * s)}px; max-width:${f(M.logoMaxW * s)}px; object-fit:contain; display:block;`,
@@ -436,18 +458,18 @@ export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem, pdfScaleArg
       <td class="r">${escHtml(r.morning)}</td>
       <td class="r">${escHtml(r.afternoon)}</td>
       <td class="c">${escHtml(r.pump)}</td>
-      <td colspan="2" class="c">${escHtml(r.autopump)}</td>
+      <td class="c">${escHtml(r.autopump)}</td>
     </tr>`,
           )
           .join('')
-      : `<tr><td colspan="${colSpan}" class="c empty">Nenhum poço registrado</td></tr>`
+      : `<tr><td colspan="5" class="c empty">Nenhum poço registrado</td></tr>`
 
   const infExitRows = m.infExits
     .map(
       (n) =>
-        `<tr><td class="lb">Saída ${String(n).padStart(2, '0')}</td><td colspan="2" class="r">${escHtml(
+        `<tr><td class="lb">Saída ${String(n).padStart(2, '0')}</td><td class="r">${escHtml(
           m.infData[`out${n}Morning`] ?? '',
-        )}</td><td colspan="${colSpan - 3}" class="r">${escHtml(m.infData[`out${n}Afternoon`] ?? '')}</td></tr>`,
+        )}</td><td class="r">${escHtml(m.infData[`out${n}Afternoon`] ?? '')}</td></tr>`,
     )
     .join('')
 
@@ -479,12 +501,14 @@ export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem, pdfScaleArg
     `</tr>`
 
   const oilSection = (tag: '01' | '02') => `
-  <tr><td colspan="${colSpan}" class="sub">Caixa Separadora (SAO ${tag})</td></tr>
+  <tr><td colspan="2" class="sub">Caixa Separadora (SAO ${tag})</td></tr>
   <tr>
     <td class="lb">Volume de óleo removido (mL)</td>
-    <td colspan="2" class="c">${escHtml(m.oilData[`sao${tag === '01' ? 1 : 2}Volume`] ?? '')}</td>
+    <td class="c">${escHtml(m.oilData[`sao${tag === '01' ? 1 : 2}Volume`] ?? '')}</td>
+  </tr>
+  <tr>
     <td class="lb">Data da última limpeza</td>
-    <td colspan="${Math.max(1, colSpan - 4)}" class="c b">${escHtml(
+    <td class="c b">${escHtml(
       m.oilData[`sao${tag === '01' ? 1 : 2}DataLimpeza`] ||
         m.oilData[`sao${tag === '01' ? 1 : 2}Date`] ||
         '',
@@ -554,68 +578,74 @@ table.meta td { ${style.metaTd} }
       ${metaPair('PLUVIÔMETRO (MM)', `${m.pluviometer} mm`, 'HORÁRIO (MANHÃ — TARDE)', horarioText)}
     </table>
 
+    <div class="cols">
+      <div class="col-left">
+        <table class="grid">
+          <thead><tr><td class="sec" colspan="5">1. EXTRAÇÃO / VOLUME BOMBEADO</td></tr>
+          <tr>
+            <th style="width:24%;">Poço de Remediação</th>
+            <th style="width:20%;">Hidrômetro (Manhã)${m.morningTime ? ` — ${escHtml(m.morningTime)}` : ''}</th>
+            <th style="width:20%;">Hidrômetro (Tarde)${m.afternoonTime ? ` — ${escHtml(m.afternoonTime)}` : ''}</th>
+            <th style="width:16%;">Altura da bomba (m)</th>
+            <th style="width:20%;">Saída Autopump (500mL)*</th>
+          </tr></thead>
+          <tbody>${extractionRows}</tbody>
+        </table>
+      </div>
+      <div class="col-right">
+        <table class="grid">
+          <thead><tr><td class="sec" colspan="3">2. INFILTRAÇÃO / VOLUME INFILTRADO</td></tr>
+          <tr>
+            <th style="width:40%;">Hidrômetro</th>
+            <th style="width:30%;">Manhã${m.infMorningTime ? ` — ${escHtml(m.infMorningTime)}` : ''}</th>
+            <th style="width:30%;">Tarde${m.infAfternoonTime ? ` — ${escHtml(m.infAfternoonTime)}` : ''}</th>
+          </tr></thead>
+          <tbody>
+            <tr><td class="lb">Geral</td><td class="r">${escHtml(m.infData.geralMorning ?? '')}</td><td class="r">${escHtml(m.infData.geralAfternoon ?? '')}</td></tr>
+            ${infExitRows}
+            <tr><td class="lb">Pressão da Bomba (Infiltração)</td><td colspan="2" class="c">${escHtml(m.infData.bombaInfiltracao ?? '')}</td></tr>
+            <tr><td class="lb">Pressão da Bomba — Geral</td><td colspan="2" class="c">${escHtml(m.infData.bombaGeral ?? '')}</td></tr>
+          </tbody>
+        </table>
+
+        <table class="grid">
+          <thead><tr><td class="sec" colspan="3">3. DOSAGEM DE NUTRIENTES</td></tr>
+          <tr><th style="width:40%;">Realizada (S/N)</th><th style="width:30%;">Quantidade MAP (Kg)</th><th style="width:30%;">Quantidade Ureia (Kg)</th></tr></thead>
+          <tbody><tr><td class="c b">${m.nutrientDone ? 'Sim' : 'Não'}</td><td class="c b">${escHtml(m.nutrientMapKg)}</td><td class="c b">${escHtml(m.nutrientUreiaKg)}</td></tr></tbody>
+        </table>
+
+        <table class="grid">
+          <thead><tr><td class="sec" colspan="${1 + m.compIndices.length}">4. COMPRESSORES</td></tr>
+          <tr><th style="width:40%;">PARÂMETROS</th>${compHeadCells}</tr></thead>
+          <tbody>
+            ${compParamRows}
+            ${linhaArRow}
+          </tbody>
+        </table>
+
+        <table class="grid">
+          <thead><tr><td class="sec" colspan="2">5. REMOÇÃO DE ÓLEO</td></tr></thead>
+          <tbody>${oilSection('01')}${oilSection('02')}</tbody>
+        </table>
+      </div>
+    </div>
+
     <table class="grid">
-      <thead><tr><td class="sec" colspan="${colSpan}">1. EXTRAÇÃO / VOLUME BOMBEADO</td></tr>
-      <tr>
-        <th style="width:24%;">Poço de Remediação</th>
-        <th style="width:19%;">Hidrômetro (Manhã)${m.morningTime ? ` — ${escHtml(m.morningTime)}` : ''}</th>
-        <th style="width:19%;">Hidrômetro (Tarde)${m.afternoonTime ? ` — ${escHtml(m.afternoonTime)}` : ''}</th>
-        <th style="width:14%;">Altura da bomba (m)</th>
-        <th colspan="2" style="width:24%;">Saída Autopump (500mL)*</th>
-      </tr></thead>
-      <tbody>${extractionRows}</tbody>
+      <thead><tr><td class="sec" colspan="2">6. RESÍDUOS SÓLIDOS E LÍQUIDOS</td></tr>
+      <tr><th style="width:50%;">TAMBORES PARA RETIRADA (QNTD) — Líquido</th><th style="width:50%;">TAMBORES PARA RETIRADA (QNTD) — Sólido</th></tr></thead>
+      <tbody><tr><td class="c b">${escHtml(m.wasteLiquid)}</td><td class="c b">${escHtml(m.wasteSolid)}</td></tr></tbody>
     </table>
 
     <table class="grid">
-      <thead><tr><td class="sec" colspan="${colSpan}">2. INFILTRAÇÃO / VOLUME INFILTRADO</td></tr>
-      <tr>
-        <th style="width:28%;">Hidrômetro</th>
-        <th colspan="2" style="width:36%;">Manhã${m.infMorningTime ? ` — ${escHtml(m.infMorningTime)}` : ''}</th>
-        <th colspan="${colSpan - 3}" style="width:36%;">Tarde${m.infAfternoonTime ? ` — ${escHtml(m.infAfternoonTime)}` : ''}</th>
-      </tr></thead>
+      <thead><tr><td class="sec" colspan="4">7. CONTROLES AMBIENTAIS E 5S</td></tr></thead>
       <tbody>
-        <tr><td class="lb">Geral</td><td colspan="2" class="r">${escHtml(m.infData.geralMorning ?? '')}</td><td colspan="${colSpan - 3}" class="r">${escHtml(m.infData.geralAfternoon ?? '')}</td></tr>
-        ${infExitRows}
-        <tr><td class="lb">Pressão da Bomba (Infiltração)</td><td colspan="2" class="c">${escHtml(m.infData.bombaInfiltracao ?? '')}</td><td class="lb">Pressão da Bomba — Geral</td><td colspan="${Math.max(1, colSpan - 4)}" class="c">${escHtml(m.infData.bombaGeral ?? '')}</td></tr>
+        <tr><td class="lb" style="width:20%;">5S (S/N)</td><td class="c b" style="width:30%;">${m.env5s ? 'Sim' : 'Não'}</td><td class="lb" style="width:20%;">CHECKLIST MENSAL (S/N)</td><td class="c b" style="width:30%;">${m.envChecklist ? 'Sim' : 'Não'}</td></tr>
       </tbody>
     </table>
 
     <table class="grid">
-      <thead><tr><td class="sec" colspan="${colSpan}">3. DOSAGEM DE NUTRIENTES</td></tr>
-      <tr><th style="width:28%;">Realizada (S/N)</th><th colspan="2" style="width:36%;">Quantidade MAP (Kg)</th><th colspan="${colSpan - 3}" style="width:36%;">Quantidade Ureia (Kg)</th></tr></thead>
-      <tbody><tr><td class="c b">${m.nutrientDone ? 'Sim' : 'Não'}</td><td colspan="2" class="c b">${escHtml(m.nutrientMapKg)}</td><td colspan="${colSpan - 3}" class="c b">${escHtml(m.nutrientUreiaKg)}</td></tr></tbody>
-    </table>
-
-    <table class="grid">
-      <thead><tr><td class="sec" colspan="${colSpan}">4. COMPRESSORES</td></tr>
-      <tr><th style="width:40%;">PARÂMETROS</th>${compHeadCells}</tr></thead>
-      <tbody>
-        ${compParamRows}
-        ${linhaArRow}
-      </tbody>
-    </table>
-
-    <table class="grid">
-      <thead><tr><td class="sec" colspan="${colSpan}">5. REMOÇÃO DE ÓLEO</td></tr></thead>
-      <tbody>${oilSection('01')}${oilSection('02')}</tbody>
-    </table>
-
-    <table class="grid">
-      <thead><tr><td class="sec" colspan="${colSpan}">6. RESÍDUOS SÓLIDOS E LÍQUIDOS</td></tr>
-      <tr><th colspan="2" style="width:50%;">TAMBORES PARA RETIRADA (QNTD) — Líquido</th><th colspan="${colSpan - 2}" style="width:50%;">TAMBORES PARA RETIRADA (QNTD) — Sólido</th></tr></thead>
-      <tbody><tr><td colspan="2" class="c b">${escHtml(m.wasteLiquid)}</td><td colspan="${colSpan - 2}" class="c b">${escHtml(m.wasteSolid)}</td></tr></tbody>
-    </table>
-
-    <table class="grid">
-      <thead><tr><td class="sec" colspan="${colSpan}">7. CONTROLES AMBIENTAIS E 5S</td></tr></thead>
-      <tbody>
-        <tr><td class="lb" style="width:20%;">5S (S/N)</td><td class="c b" style="width:30%;">${m.env5s ? 'Sim' : 'Não'}</td><td class="lb" style="width:20%;">CHECKLIST MENSAL (S/N)</td><td colspan="${Math.max(1, colSpan - 3)}" class="c b">${m.envChecklist ? 'Sim' : 'Não'}</td></tr>
-      </tbody>
-    </table>
-
-    <table class="grid">
-      <thead><tr><td class="sec" colspan="${colSpan}">8. OBSERVAÇÕES E MANUTENÇÕES</td></tr></thead>
-      <tbody><tr><td colspan="${colSpan}" style="white-space:pre-wrap;">${escHtml(m.observations)}</td></tr></tbody>
+      <thead><tr><td class="sec">8. OBSERVAÇÕES E MANUTENÇÕES</td></tr></thead>
+      <tbody><tr><td style="white-space:pre-wrap;">${escHtml(m.observations)}</td></tr></tbody>
     </table>
 
     <div class="footer-note">
