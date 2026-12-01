@@ -1,5 +1,9 @@
 {
   "name": "verify-sheet-pdf",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "verify": "node verifyPdfTemp.mjs"
+  },
+  "main": "verifyPdfTemp.mjs"
 }

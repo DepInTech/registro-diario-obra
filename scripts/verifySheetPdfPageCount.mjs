@@ -162,6 +162,7 @@ try {
     return origResolve.call(this, request, ...args)
   }
   new Function('module', 'exports', 'require', js)(mod, mod.exports, require2)
+  void 0
   Module._resolveFilename = origResolve
   ;({ buildFieldSheetPdfHtml, computePdfScale, buildFieldSheetExportModel } = mod.exports)
   estimateExport = estimateUnscaledHeightPx
