@@ -4,6 +4,12 @@
  * Regras do usuário: fundo branco, textos pretos e cinzas neutros — nenhuma
  * faixa verde, fundo colorido ou cor decorativa. Somente a logo original traz
  * cor ao documento. PDF em A4 paisagem, sempre em UMA página.
+ *
+ * Layout rework (apresentação): fontes maiores e legíveis, aproveitamento real
+ * da folha (largura e altura), espaçamentos verticais mínimos entre seções,
+ * colunas dimensionadas à largura da página, UM único rodapé discreto e sem
+ * espaço de assinatura. O fator de escala --s permanece apenas como REDE DE
+ * SEGURANÇA para fichas excepcionalmente longas (piso de legibilidade).
  */
 import type { OfflineFieldSheetItem } from '@/services/offlineStorage'
 import { EPA_LOGO_BASE64 } from '@/components/epaLogoBase64'
@@ -173,7 +179,7 @@ export function buildFieldSheetExportModel(sheet: OfflineFieldSheetItem): FieldS
   const areaCfg = loadAreaConfigForSheet(sheet)
   const areaWells = Array.isArray(areaCfg?.wells) ? areaCfg!.wells : []
   const areaExits = Array.isArray(areaCfg?.infiltration_exits)
-    ? areaCfg!.infiltration_exits.map((n) => Number(n)).filter((n) => !isNaN(n) && n >= 1)
+    ? areaCfg!.infiltration_exits.map((n) => Number(n))
     : []
   const areaCompressorCount =
     typeof areaCfg?.compressor_count === 'number' && areaCfg!.compressor_count > 0
@@ -253,17 +259,23 @@ const BORDER = '#595959'
 
 /* ============================ PDF ============================ */
 
-// Ajuste de UMA página: o fator de escala é calculado de forma determinística
-// (função pura do conteúdo) e emitido como variável CSS --s em <html>; TODOS os
+// Página única: o fator de escala é calculado de forma determinística (função
+// pura do conteúdo) e emitido como variável CSS --s em <html>; TODOS os
 // tamanhos do layout (fontes, paddings, bordas, margens, logo) usam
 // calc(px * var(--s)) — o motor de impressão RECALCULA o layout real com o
 // fator e pagina corretamente. NÃO se usa zoom (ignorado na paginação de
-// impressão) nem transform: scale (o box de layout permanece no tamanho
-// original e a fragmentação ocorre pelo box NÃO transformado — por isso as
-// rodadas anteriores continuavam quebrando em mais de uma página).
-const A4_LANDSCAPE_UTIL_PX = 725 // 210mm - 2 x 8mm de margem = 194mm ≈ 733px a 96dpi, com folga
-const MIN_PDF_SCALE = 0.45 // piso de legibilidade
-const BASE_PDF_SCALE = 1 // layout original intacto quando cabe
+// impressão) nem transform: scale no bloco inteiro (o box de layout permanece
+// no tamanho original e a fragmentação ocorre pelo box NÃO transformado).
+//
+// Rework de apresentação: o layout base (escala 1) foi reorganizado para que
+// uma ficha NORMAL caiba em 1 página com fontes GRANDES — metadados em 3
+// linhas largas (não 5 estreitas), espaçamentos verticais mínimos entre
+// seções, alturas de linha compactas e colunas dimensionadas à largura real
+// da página. A escala só entra como rede de segurança para fichas muito longas.
+const A4_LANDSCAPE_UTIL_PX = 1052 // 297mm - 2 x 8mm de margem ≈ 1052px de CSS a 96dpi
+const MIN_PDF_SCALE = 0.75 // piso de legibilidade (rede de segurança)
+const BASE_PDF_SCALE = 1 // layout base quando o conteúdo cabe
+const SCALE_SAFETY = 1.02 // folga para arredondamentos do motor de impressão
 
 // Constantes ÚNICAS do layout do PDF: usadas tanto para EMITIR o CSS (tudo
 // multiplicado pelo fator) quanto para ESTIMAR a altura natural — assim o
@@ -271,26 +283,29 @@ const BASE_PDF_SCALE = 1 // layout original intacto quando cabe
 export const SHEET_PDF_METRICS = {
   pageMarginXmm: 8,
   pageMarginYmm: 8,
-  baseFont: 10.5,
-  cellFont: 9.5,
-  thFont: 9,
-  titleFont: 13,
-  subFont: 9,
-  footerFont: 7.5,
-  lineHeight: 1.2,
-  cellPadY: 2.5,
-  cellPadX: 4,
-  thPadY: 3,
-  thPadX: 4,
-  secPadY: 3,
-  headerPadY: 5,
-  headerPadX: 8,
-  logoH: 40,
-  logoMaxW: 150,
+  baseFont: 11.5,
+  cellFont: 11,
+  thFont: 10,
+  secFont: 11,
+  titleFont: 17,
+  subFont: 10,
+  footerFont: 8,
+  lineHeight: 1.25,
+  cellPadY: 2,
+  cellPadX: 5,
+  thPadY: 2.5,
+  thPadX: 5,
+  secPadY: 2,
+  metaPadY: 1.5,
+  headerPadY: 6,
+  headerPadX: 10,
+  logoH: 48,
+  logoMaxW: 190,
   headerGap: 4,
-  headerBorder: 1.5,
-  tableGap: 5,
-  footerGap: 6,
+  headerBorder: 1,
+  tableGap: 3,
+  metaGap: 4,
+  footerGap: 5,
   footerPadY: 3,
 } as const
 
@@ -304,12 +319,13 @@ export function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
   const dataRow = M.cellPadY * 2 + rowText + 2 // +2: bordas superior/inferior
   const thRow = M.thPadY * 2 + thText + 2
   const secRow = M.secPadY * 2 + rowText + 2
+  const metaRow = M.metaPadY * 2 + rowText + 2
 
   let h = 0
-  // Cabeçalho com a logo oficial
+  // Cabeçalho com a logo oficial (logo 48px domina a altura do bloco)
   h += M.logoH + M.headerPadY * 2 + M.headerBorder * 2 + M.headerGap
-  // Metadados (5 linhas)
-  h += 5 * dataRow + M.tableGap
+  // Metadados (3 linhas largas: técnico/área, data/clima, pluviômetro/horário)
+  h += 3 * metaRow + M.metaGap
   // 1. Extração (seção + cabeçalho + N poços)
   h += secRow + thRow + m.extraction.length * dataRow + M.tableGap
   // 2. Infiltração (seção + cabeçalho + geral + saídas + bombas)
@@ -324,22 +340,26 @@ export function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
   h += secRow + thRow + dataRow + M.tableGap
   // 7. Controles ambientais
   h += secRow + dataRow + M.tableGap
-  // 8. Observações (1 linha + quebras: ~150 chars por linha na largura útil)
-  const obsLines = Math.max(1, Math.ceil((m.observations || '').length / 150))
-  h += secRow + obsLines * dataRow + M.tableGap
+  // 8. Observações (seção + 1 linha; quebras contadas abaixo)
+  h += secRow + dataRow + M.tableGap
+  // Observações longas quebram em ~110 caracteres por linha na largura útil
+  const obsLines = Math.max(1, Math.ceil((m.observations || '').length / 110))
+  h += Math.max(0, obsLines - 1) * dataRow
   // Cabeçalhos que carregam horário podem quebrar em 2 linhas (folga)
   if (m.morningTime || m.afternoonTime || m.infMorningTime || m.infAfternoonTime) {
     h += 2 * thText
   }
-  // Rodapé
+  // Rodapé ÚNICO
   h += M.footerGap + M.footerPadY * 2 + M.footerFont * M.lineHeight + 1
   return h
 }
 
 // Fator de escala determinístico: razão entre a altura útil do A4 paisagem e a
 // altura natural estimada (com folga de 5% para arredondamentos do motor).
+// Apenas fichas excepcionalmente longas recebem escala < 1; ficha normal
+// imprime no layout base, com fontes grandes.
 export function computePdfScale(m: FieldSheetExportModel): number {
-  const natural = estimateUnscaledHeightPx(m) * 1.05
+  const natural = estimateUnscaledHeightPx(m) * SCALE_SAFETY
   if (natural <= A4_LANDSCAPE_UTIL_PX) return BASE_PDF_SCALE
   return Math.max(MIN_PDF_SCALE, A4_LANDSCAPE_UTIL_PX / natural)
 }
@@ -348,7 +368,9 @@ export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem, pdfScaleArg
   const m = buildFieldSheetExportModel(sheet)
   const s = pdfScaleArg ?? computePdfScale(m)
   const M = SHEET_PDF_METRICS
-  const colSpan = Math.max(5, 1 + m.compIndices.length)
+  // Grade compartilhada: 6 colunas na ficha comum (até 5 compressores) e
+  // 1 + N compressores quando a área tiver mais. Sempre usa 100% da largura.
+  const colSpan = Math.max(6, 1 + m.compIndices.length)
   const title = `${EXPORT_TITLE} — Planilha ${m.sheetNumber}${m.date ? ` · ${m.date}` : ''}`
 
   // Todos os tamanhos do layout em função do fator de escala s.
@@ -356,22 +378,30 @@ export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem, pdfScaleArg
   const style = {
     page: `size: A4 landscape; margin: ${M.pageMarginYmm}mm ${M.pageMarginXmm}mm;`,
     body: `font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: ${f(M.baseFont * s)}px; color: ${INK}; background: #ffffff; margin: 0;`,
-    header: `display:flex; align-items:center; gap:8px; border:${f(M.headerBorder)}px solid ${INK}; padding:${f(M.headerPadY * s)}px ${f(M.headerPadX * s)}px; margin-bottom:${f(M.headerGap * s)}px;`,
+    header: `display:flex; align-items:center; gap:${f(10 * s)}px; border:${f(M.headerBorder)}px solid ${INK}; padding:${f(M.headerPadY * s)}px ${f(M.headerPadX * s)}px; margin-bottom:${f(M.headerGap * s)}px;`,
     logo: `height:${f(M.logoH * s)}px; max-width:${f(M.logoMaxW * s)}px; object-fit:contain; display:block;`,
-    titleT1: `font-size:${f(M.titleFont * s)}px; font-weight:bold; letter-spacing:0.2px;`,
-    titleT2: `font-size:${f(M.subFont * s)}px; color:${GRAY_6}; margin-top:1px;`,
+    titleT1: `font-size:${f(M.titleFont * s)}px; font-weight:bold; letter-spacing:0.2px; line-height:${M.lineHeight};`,
+    titleT2: `font-size:${f(M.subFont * s)}px; color:${GRAY_6}; margin-top:${f(1 * s)}px; line-height:${M.lineHeight};`,
+    numBlock: `text-align:right; border-left:1px solid ${GRAY_3}; padding-left:${f(10 * s)}px; min-width:${f(96 * s)}px;`,
+    numLabel: `font-size:${f(7.5 * s)}px; color:${GRAY_6}; letter-spacing:0.6px; line-height:1.2;`,
+    numValue: `font-size:${f(18 * s)}px; font-weight:bold; line-height:1.15;`,
+    numDate: `font-size:${f(M.subFont * s)}px; color:${GRAY_6}; line-height:1.2;`,
     table: `width:100%; border-collapse:collapse; margin-bottom:${f(M.tableGap * s)}px;`,
     th: `background:${GRAY_FILL}; color:${INK}; border:1px solid ${BORDER}; padding:${f(M.thPadY * s)}px ${f(M.thPadX * s)}px; font-weight:bold; text-align:center; font-size:${f(M.thFont * s)}px; line-height:${M.lineHeight};`,
     td: `border:1px solid ${BORDER}; padding:${f(M.cellPadY * s)}px ${f(M.cellPadX * s)}px; font-size:${f(M.cellFont * s)}px; color:${INK}; line-height:${M.lineHeight};`,
-    sec: `background:${GRAY_9}; color:#ffffff; font-weight:bold; letter-spacing:0.4px; padding:${f(M.secPadY * s)}px 6px; font-size:${f(M.cellFont * s)}px; text-align:left;`,
+    metaTd: `border:1px solid ${BORDER}; padding:${f(M.metaPadY * s)}px ${f(M.cellPadX * s)}px; font-size:${f(M.cellFont * s)}px; color:${INK}; line-height:${M.lineHeight};`,
+    sec: `background:${GRAY_9}; color:#ffffff; font-weight:bold; letter-spacing:0.4px; padding:${f(M.secPadY * s)}px 6px; font-size:${f(M.secFont * s)}px; text-align:left;`,
     sub: `background:${GRAY_FILL_SOFT}; font-weight:bold;`,
     lb: `background:${GRAY_FILL}; font-weight:bold; white-space:nowrap;`,
     footerNote: `margin-top:${f(M.footerGap * s)}px; border-top:1px solid ${GRAY_3}; padding-top:${f(M.footerPadY * s)}px; font-size:${f(M.footerFont * s)}px; color:${GRAY_6}; display:flex; justify-content:space-between;`,
-    pageFooter: `display:flex; justify-content:space-between; align-items:baseline; position:fixed; bottom:0; left:${M.pageMarginXmm}mm; right:${M.pageMarginXmm}mm; border-top:1px solid ${GRAY_3}; padding-top:2px; font-size:${f(M.footerFont * s)}px; color:${GRAY_6};`,
   }
 
-  const metaRow = (label: string, value: string, span = 1) =>
-    `<tr><td class="lb">${escHtml(label)}</td><td colspan="${span}" class="vl">${escHtml(value)}</td></tr>`
+  // Linha de metadados: label | valor | label | valor — usa TODA a largura.
+  const metaPair = (l1: string, v1: string, l2: string, v2: string) =>
+    `<tr><td class="lb" style="width:20%;">${escHtml(l1)}</td><td class="vl" style="width:30%;">${escHtml(v1)}</td><td class="lb" style="width:20%;">${escHtml(l2)}</td><td class="vl" style="width:30%;">${escHtml(v2)}</td></tr>`
+
+  const horarioText =
+    m.morningTime || m.afternoonTime ? `${m.morningTime || '—'} — ${m.afternoonTime || '—'}` : '—'
 
   const extractionRows =
     m.extraction.length > 0
@@ -382,21 +412,19 @@ export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem, pdfScaleArg
       <td class="r">${escHtml(r.morning)}</td>
       <td class="r">${escHtml(r.afternoon)}</td>
       <td class="c">${escHtml(r.pump)}</td>
-      <td class="c">${escHtml(r.autopump)}</td>
+      <td colspan="2" class="c">${escHtml(r.autopump)}</td>
     </tr>`,
           )
           .join('')
-      : `<tr><td colspan="5" class="c empty">Nenhum poço registrado</td></tr>`
+      : `<tr><td colspan="${colSpan}" class="c empty">Nenhum poço registrado</td></tr>`
 
   const infExitRows = m.infExits
-    .map((n) => {
-      const pad = String(n).padStart(2, '0')
-      return `<tr><td class="lb">Saída ${pad}</td><td class="r" colspan="2">${escHtml(
-        m.infData[`out${n}Morning`] ?? '',
-      )}</td><td class="r" colspan="${colSpan - 3}">${escHtml(
-        m.infData[`out${n}Afternoon`] ?? '',
-      )}</td></tr>`
-    })
+    .map(
+      (n) =>
+        `<tr><td class="lb">Saída ${String(n).padStart(2, '0')}</td><td colspan="2" class="r">${escHtml(
+          m.infData[`out${n}Morning`] ?? '',
+        )}</td><td colspan="${colSpan - 3}" class="r">${escHtml(m.infData[`out${n}Afternoon`] ?? '')}</td></tr>`,
+    )
     .join('')
 
   const compHeadCells = m.compIndices
@@ -453,9 +481,14 @@ body { ${style.body} }
 .doc-title { flex:1; text-align:center; }
 .doc-title .t1 { ${style.titleT1} }
 .doc-title .t2 { ${style.titleT2} }
+.doc-num { ${style.numBlock} }
+.doc-num .n-label { ${style.numLabel} }
+.doc-num .n-value { ${style.numValue} }
+.doc-num .n-date { ${style.numDate} }
 table.grid { ${style.table} }
 table.grid th { ${style.th} }
 table.grid td { ${style.td} }
+table.meta td { ${style.metaTd} }
  tr { page-break-inside: avoid; }
  thead { display: table-header-group; }
  td.lb { ${style.lb} }
@@ -467,10 +500,6 @@ table.grid td { ${style.td} }
  tr.sec td { ${style.sec} }
  tr.sub td { ${style.sub} }
 .footer-note { ${style.footerNote} }
-.page-footer { display:none; }
-@media print {
- .page-footer { ${style.pageFooter} }
-}
 .toolbar { background:#1f2937; color:#fff; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; font-size:13px; }
 .toolbar button { background:#374151; color:#fff; border:none; padding:8px 18px; font-weight:600; border-radius:6px; cursor:pointer; font-size:13px; }
 .toolbar button:hover { background:#4b5563; }
@@ -487,27 +516,28 @@ table.grid td { ${style.td} }
       <img src="${EPA_LOGO_BASE64}" alt="Logo Grupo EPA" />
       <div class="doc-title">
         <div class="t1">${EXPORT_TITLE}</div>
-        <div class="t2">Grupo EPA — Engenharia de Proteção Ambiental · Registro Nº ${escHtml(
-          m.sheetNumber,
-        )}${m.date ? ` · ${escHtml(m.date)}` : ''}${m.area ? ` · Área: ${escHtml(m.area)}` : ''}</div>
+        <div class="t2">Grupo EPA — Engenharia de Proteção Ambiental${m.area ? ` · Área: ${escHtml(m.area)}` : ''}</div>
+      </div>
+      <div class="doc-num">
+        <div class="n-label">PLANILHA Nº</div>
+        <div class="n-value">${escHtml(m.sheetNumber)}</div>
+        <div class="n-date">${escHtml(m.date)}</div>
       </div>
     </div>
-    <table class="grid">
-      ${metaRow('TÉCNICO / RESPONSÁVEL', m.operatorName)}
-      ${metaRow('ÁREA', m.area)}
-      ${metaRow('DATA', m.date)}
-      ${metaRow('CLIMA', m.weather)}
-      ${metaRow('PLUVIÔMETRO', `${m.pluviometer} mm`)}
+    <table class="grid meta">
+      ${metaPair('TÉCNICO / RESPONSÁVEL', m.operatorName, 'ÁREA', m.area)}
+      ${metaPair('DATA', m.date, 'CLIMA', m.weather)}
+      ${metaPair('PLUVIÔMETRO (MM)', `${m.pluviometer} mm`, 'HORÁRIO (MANHÃ — TARDE)', horarioText)}
     </table>
 
     <table class="grid">
       <thead><tr><td class="sec" colspan="${colSpan}">1. EXTRAÇÃO / VOLUME BOMBEADO</td></tr>
       <tr>
-        <th style="width:20%;">Poço de Remediação</th>
-        <th style="width:20%;">Hidrômetro (Manhã)${m.morningTime ? ` — ${escHtml(m.morningTime)}` : ''}</th>
-        <th style="width:20%;">Hidrômetro (Tarde)${m.afternoonTime ? ` — ${escHtml(m.afternoonTime)}` : ''}</th>
-        <th style="width:18%;">Altura da bomba (m)</th>
-        <th colspan="${colSpan - 4}" style="width:22%;">Saída Autopump (500mL)*</th>
+        <th style="width:24%;">Poço de Remediação</th>
+        <th style="width:19%;">Hidrômetro (Manhã)${m.morningTime ? ` — ${escHtml(m.morningTime)}` : ''}</th>
+        <th style="width:19%;">Hidrômetro (Tarde)${m.afternoonTime ? ` — ${escHtml(m.afternoonTime)}` : ''}</th>
+        <th style="width:14%;">Altura da bomba (m)</th>
+        <th colspan="2" style="width:24%;">Saída Autopump (500mL)*</th>
       </tr></thead>
       <tbody>${extractionRows}</tbody>
     </table>
@@ -515,9 +545,9 @@ table.grid td { ${style.td} }
     <table class="grid">
       <thead><tr><td class="sec" colspan="${colSpan}">2. INFILTRAÇÃO / VOLUME INFILTRADO</td></tr>
       <tr>
-        <th style="width:30%;">Hidrômetro</th>
-        <th colspan="2" style="width:35%;">Manhã${m.infMorningTime ? ` — ${escHtml(m.infMorningTime)}` : ''}</th>
-        <th colspan="${colSpan - 3}" style="width:35%;">Tarde${m.infAfternoonTime ? ` — ${escHtml(m.infAfternoonTime)}` : ''}</th>
+        <th style="width:28%;">Hidrômetro</th>
+        <th colspan="2" style="width:36%;">Manhã${m.infMorningTime ? ` — ${escHtml(m.infMorningTime)}` : ''}</th>
+        <th colspan="${colSpan - 3}" style="width:36%;">Tarde${m.infAfternoonTime ? ` — ${escHtml(m.infAfternoonTime)}` : ''}</th>
       </tr></thead>
       <tbody>
         <tr><td class="lb">Geral</td><td colspan="2" class="r">${escHtml(m.infData.geralMorning ?? '')}</td><td colspan="${colSpan - 3}" class="r">${escHtml(m.infData.geralAfternoon ?? '')}</td></tr>
@@ -528,7 +558,7 @@ table.grid td { ${style.td} }
 
     <table class="grid">
       <thead><tr><td class="sec" colspan="${colSpan}">3. DOSAGEM DE NUTRIENTES</td></tr>
-      <tr><th style="width:30%;">Realizada (S/N)</th><th colspan="2" style="width:35%;">Quantidade MAP (Kg)</th><th colspan="${colSpan - 3}" style="width:35%;">Quantidade Ureia (Kg)</th></tr></thead>
+      <tr><th style="width:28%;">Realizada (S/N)</th><th colspan="2" style="width:36%;">Quantidade MAP (Kg)</th><th colspan="${colSpan - 3}" style="width:36%;">Quantidade Ureia (Kg)</th></tr></thead>
       <tbody><tr><td class="c b">${m.nutrientDone ? 'Sim' : 'Não'}</td><td colspan="2" class="c b">${escHtml(m.nutrientMapKg)}</td><td colspan="${colSpan - 3}" class="c b">${escHtml(m.nutrientUreiaKg)}</td></tr></tbody>
     </table>
 
@@ -548,14 +578,14 @@ table.grid td { ${style.td} }
 
     <table class="grid">
       <thead><tr><td class="sec" colspan="${colSpan}">6. RESÍDUOS SÓLIDOS E LÍQUIDOS</td></tr>
-      <tr><th colspan="2">TAMBORES PARA RETIRADA (QNTD) — Líquido</th><th colspan="${colSpan - 2}">TAMBORES PARA RETIRADA (QNTD) — Sólido</th></tr></thead>
+      <tr><th colspan="2" style="width:50%;">TAMBORES PARA RETIRADA (QNTD) — Líquido</th><th colspan="${colSpan - 2}" style="width:50%;">TAMBORES PARA RETIRADA (QNTD) — Sólido</th></tr></thead>
       <tbody><tr><td colspan="2" class="c b">${escHtml(m.wasteLiquid)}</td><td colspan="${colSpan - 2}" class="c b">${escHtml(m.wasteSolid)}</td></tr></tbody>
     </table>
 
     <table class="grid">
       <thead><tr><td class="sec" colspan="${colSpan}">7. CONTROLES AMBIENTAIS E 5S</td></tr></thead>
       <tbody>
-        <tr><td class="lb">5S (S/N)</td><td class="c b">${m.env5s ? 'Sim' : 'Não'}</td><td class="lb">CHECKLIST MENSAL (S/N)</td><td colspan="${Math.max(1, colSpan - 3)}" class="c b">${m.envChecklist ? 'Sim' : 'Não'}</td></tr>
+        <tr><td class="lb" style="width:20%;">5S (S/N)</td><td class="c b" style="width:30%;">${m.env5s ? 'Sim' : 'Não'}</td><td class="lb" style="width:20%;">CHECKLIST MENSAL (S/N)</td><td colspan="${Math.max(1, colSpan - 3)}" class="c b">${m.envChecklist ? 'Sim' : 'Não'}</td></tr>
       </tbody>
     </table>
 
@@ -565,13 +595,9 @@ table.grid td { ${style.td} }
     </table>
 
     <div class="footer-note">
-      <span>Grupo EPA — Controle Operacional Diário de Remediação</span>
-      <span>Planilha Nº ${escHtml(m.sheetNumber)}${m.date ? ` · ${escHtml(m.date)}` : ''}</span>
+      <span>Grupo EPA — A Engenharia Protegendo o Ambiente · Sistema EPA de Gestão</span>
+      <span>Planilha Nº ${escHtml(m.sheetNumber)}${m.date ? ` · ${escHtml(m.date)}` : ''} · Página 1 de 1</span>
     </div>
-  </div>
-  <div class="page-footer" aria-hidden="true">
-    <span>Grupo EPA — A Engenharia Protegendo o Ambiente · Sistema EPA de Gestão</span>
-    <span>Página 1 de 1</span>
   </div>
 <script>
 // Rede de segurança (só ativa se algo quebrar a estimativa — ex. texto muito
@@ -654,7 +680,7 @@ const XLSX_STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
   <xf numFmtId="0" fontId="5" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
   <xf numFmtId="0" fontId="7" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-  <xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+  <xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 <dxfs count="0"/>

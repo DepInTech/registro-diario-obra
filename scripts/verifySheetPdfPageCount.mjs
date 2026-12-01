@@ -14,39 +14,36 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
-// --- Constantes do layout (ESPELHO de SHEET_PDF_METRICS em fieldSheetExports.ts) ---
-const M = {
-  cellFont: 9.5,
-  thFont: 9,
-  lineHeight: 1.2,
-  cellPadY: 2.5,
-  thPadY: 3,
-  secPadY: 3,
-  headerPadY: 5,
-  headerBorder: 1.5,
-  headerGap: 4,
-  tableGap: 5,
-  footerGap: 6,
-  footerPadY: 3,
-  footerFont: 7.5,
-  logoH: 40,
-}
+// --- Constantes do layout (SHEET_PDF_METRICS vêm do módulo real, sem espelho) ---
+let SHEET_PDF_METRICS
 const A4_UTIL_PX = Math.floor((297 - 2 * 8) * (96 / 25.4)) // 1052 px (altura útil A4 paisagem)
-
-const rowText = M.cellFont * M.lineHeight
-const thText = M.thFont * M.lineHeight
-const dataRow = M.cellPadY * 2 + rowText + 2
-const thRow = M.thPadY * 2 + thText + 2
-const secRow = M.secPadY * 2 + rowText + 2
 
 // Altura natural estimada (escala 1) a partir do PRÓPRIO HTML emitido: conta
 // todas as linhas <tr> (inclui linhas de seção, subseção, cabeçalho e dados) e
-// soma header + gaps de tabela + rodapé.
+// soma header + gaps de tabela + rodapé. Usa as métricas REAIS do módulo.
 function naturalFromHtml(html) {
+  const M = SHEET_PDF_METRICS
+  const rowText = M.cellFont * M.lineHeight
+  const thText = M.thFont * M.lineHeight
+  const dataRow = M.cellPadY * 2 + rowText + 2
+  const thRow = M.thPadY * 2 + thText + 2
+  const secRow = M.secPadY * 2 + rowText + 2
+  const metaRow = M.metaPadY * 2 + rowText + 2
+  const subRow = M.secPadY * 2 + rowText + 2
   const rows = (html.match(/<tr[ >]/g) || []).length
+  const thRows = (html.match(/<tr>\s*<th/g) || []).length
+  const secRows = (html.match(/class="sec"/g) || []).length
+  const subRows = (html.match(/class="sub"/g) || []).length
+  const metaRowCount = (html.match(/<table class="grid meta">[\s\S]*?<\/table>/g) || [''])
+    .map((t) => (t.match(/<tr[ >]/g) || []).length)
+    .reduce((a, b) => a + b, 0)
   let h = M.logoH + M.headerPadY * 2 + M.headerBorder * 2 + M.headerGap
-  h += rows * dataRow
-  h += (html.match(/table\.grid/g) || []).length * M.tableGap
+  h += (rows - thRows - secRows - subRows - metaRowCount) * dataRow
+  h += metaRowCount * metaRow + M.metaGap
+  h += thRows * thRow
+  h += secRows * secRow
+  h += subRows * subRow
+  h += (html.match(/<table class="grid/g) || []).length * M.tableGap
   h += M.footerGap + M.footerPadY * 2 + M.footerFont * M.lineHeight + 1
   return h
 }
@@ -118,11 +115,26 @@ function makeSheet({ wells = 6, exits = 3, comps = 2, obs = '' } = {}) {
   }
 }
 
-// --- Carrega o módulo TS com esbuild (o próprio vite traz) + stubs de imports ---
+// --- Carrega o módulo TS com esbuild + stubs de imports ---
+// Resolve o esbuild que acompanha o vite (sem dependência extra no projeto).
+import { existsSync } from 'node:fs'
 const require2 = createRequire(import.meta.url)
 let buildFieldSheetPdfHtml, computePdfScale, buildFieldSheetExportModel
 try {
-  const esbuild = require2(process.env.ESBUILD_PATH || 'esbuild')
+  const candidates = [
+    process.env.ESBUILD_PATH,
+    new URL('../node_modules/esbuild/lib/main.js', import.meta.url).href,
+    new URL('../node_modules/vite/node_modules/esbuild/lib/main.js', import.meta.url).href,
+  ].filter(Boolean)
+  const esbuildPath = candidates.find((c) => {
+    try {
+      return existsSync(new URL(URL.canParse(c) ? c : `file://${c}`))
+    } catch {
+      return false
+    }
+  })
+  if (!esbuildPath) throw new Error('esbuild não encontrado (instale as dependências do projeto)')
+  const esbuild = require2(esbuildPath)
   const src = readFileSync(new URL('../src/services/fieldSheetExports.ts', import.meta.url), 'utf8')
   const js = esbuild.transformSync(src, { loader: 'ts', format: 'cjs' }).code
   const mod = { exports: {} }
@@ -139,7 +151,13 @@ try {
   }
   new Function('module', 'exports', 'require', js)(mod, mod.exports, require2)
   Module._resolveFilename = origResolve
-  ;({ buildFieldSheetPdfHtml, computePdfScale, buildFieldSheetExportModel } = mod.exports)
+  ;({
+    buildFieldSheetPdfHtml,
+    computePdfScale,
+    buildFieldSheetExportModel,
+    SHEET_PDF_METRICS,
+    estimateUnscaledHeightPx,
+  } = mod.exports)
 } catch (err) {
   console.error('FALHA ao carregar o módulo TS:', err)
   process.exit(1)
@@ -178,9 +196,23 @@ for (const [label, cfg] of [
   const html = buildFieldSheetPdfHtml(sheet)
   const model = buildFieldSheetExportModel(sheet)
   const scale = computePdfScale(model)
-  const natural = naturalFromHtml(html)
+  // Usa a ESTIMATIVA OFICIAL do próprio módulo (mesmas constantes do CSS
+  // emitido) e cruza com a contagem por linha do HTML — qualquer divergência
+  // entre as duas provas é reportada.
+  const natural = estimateUnscaledHeightPx(model)
+  const naturalByHtml = naturalFromHtml(html)
   const finalHeight = natural * scale
-  console.log(`Altura natural (HTML emitido, escala 1): ${natural.toFixed(1)} px`)
+  console.log(`Altura natural (estimativa oficial do módulo): ${natural.toFixed(1)} px`)
+  console.log(`Altura natural (contagem por linha do HTML): ${naturalByHtml.toFixed(1)} px`)
+  if (Math.abs(natural - naturalByHtml) / natural > 0.12) {
+    failures++
+    console.log(
+      `FAIL — estimativa divergente do HTML real (${(
+        (100 * (naturalByHtml - natural)) /
+        natural
+      ).toFixed(0)}%)`,
+    )
+  }
   console.log(`Escala determinística calculada: ${scale.toFixed(4)}`)
   console.log(`Altura final com escala: ${finalHeight.toFixed(1)} px`)
 
