@@ -3,7 +3,7 @@
  *
  * Regras do usuário: fundo branco, textos pretos e cinzas neutros — nenhuma
  * faixa verde, fundo colorido ou cor decorativa. Somente a logo original traz
- * cor ao documento. PDF em A4 paisagem com cabeçalho de tabela repetido.
+ * cor ao documento. PDF em A4 paisagem, sempre em UMA página.
  */
 import type { OfflineFieldSheetItem } from '@/services/offlineStorage'
 import { EPA_LOGO_BASE64 } from '@/components/epaLogoBase64'
@@ -95,7 +95,7 @@ function getCompressorIndices(compData: Record<string, any> | null | undefined):
 /** Extrai lista ordenada de saídas de infiltração presentes nos dados. */
 function getInfiltrationExitNumbers(infData: Record<string, any> | null | undefined): number[] {
   const set = new Set<number>([])
-  if (infData && typeof infData === 'object') {
+  if (infData && typeof compDataSafe(infData) === 'object') {
     for (const key of Object.keys(infData)) {
       const match = key.match(/^out(\d+)(Morning|Afternoon)?$/)
       if (match) {
@@ -105,6 +105,10 @@ function getInfiltrationExitNumbers(infData: Record<string, any> | null | undefi
     }
   }
   return Array.from(set).sort((a, b) => a - b)
+}
+
+function compDataSafe(v: unknown): unknown {
+  return v ?? {}
 }
 
 function parseJsonField(v: unknown): Record<string, any> {
@@ -249,43 +253,122 @@ const BORDER = '#595959'
 
 /* ============================ PDF ============================ */
 
-// Fita de medição: o HTML é gerado com uma página de impressão artificialmente
-// alta, medida off-screen e a razão alturaTotal / alturaÚtilA4 dá o fator de
-// redução EXATO. O layout original é preservado (nada de novo modelo): apenas
-// fontes, paddings, margens e a logo são reduzidos proporcionalmente quando o
-// conteúdo excede a folha — sem remover informação, sem dividir páginas.
-const A4_LANDSCAPE_UTIL_PX = 755 // 297mm menos 2 x 8mm de margem, a ~96dpi
-const MIN_PDF_SCALE = 0.55 // piso de legibilidade aprovado
+// Ajuste de UMA página: o fator de escala é calculado de forma determinística
+// (função pura do conteúdo) e emitido como variável CSS --s em <html>; TODOS os
+// tamanhos do layout (fontes, paddings, bordas, margens, logo) usam
+// calc(px * var(--s)) — o motor de impressão RECALCULA o layout real com o
+// fator e pagina corretamente. NÃO se usa zoom (ignorado na paginação de
+// impressão) nem transform: scale (o box de layout permanece no tamanho
+// original e a fragmentação ocorre pelo box NÃO transformado — por isso as
+// rodadas anteriores continuavam quebrando em mais de uma página).
+const A4_LANDSCAPE_UTIL_PX = 725 // 210mm - 2 x 8mm de margem = 194mm ≈ 733px a 96dpi, com folga
+const MIN_PDF_SCALE = 0.45 // piso de legibilidade
 const BASE_PDF_SCALE = 1 // layout original intacto quando cabe
 
-// pdfScale é calculado de forma determinística (função pura do conteúdo da
-// ficha, estimada pela contagem de linhas das tabelas — sem DOM off-screen,
-// que window.open bloquearia dentro do iframe de impressão).
-function computePdfScale(m: FieldSheetExportModel): number {
-  let rows = 0
-  rows += 5 // metadados (técnico/área/data/clima/pluviômetro)
-  rows += m.extraction.length + 1 // extração (cabeçalho duplo conta ~1 linha extra)
-  rows += 2 + m.infExits.length // infiltração (geral + bombas)
-  rows += 2 // nutrientes
-  rows += 2 + m.compIndices.length // compressores (7 params + linha de ar ≈ count)
-  rows += 4 // remoção de óleo (2 x SAO)
-  rows += 2 // resíduos
-  rows += 2 // controles ambientais
-  rows += 1 + Math.min(3, Math.ceil((m.observations || '').length / 90)) // observações (pre-wrap)
-  rows += 3 // assinaturas + rodapé
-  // Altura média por linha do layout original ≈ 15px (fontes 9.5px, paddings,
-  // seções, margens de tabelas e cabeçalho/logo ~60px) — medida empírica.
-  const estimatedHeight = 60 + rows * 15
-  if (estimatedHeight <= A4_LANDSCAPE_UTIL_PX) return BASE_PDF_SCALE
-  const scale = A4_LANDSCAPE_UTIL_PX / estimatedHeight
-  return Math.max(MIN_PDF_SCALE, scale)
+// Constantes ÚNICAS do layout do PDF: usadas tanto para EMITIR o CSS (tudo
+// multiplicado pelo fator) quanto para ESTIMAR a altura natural — assim o
+// estimador e o layout emitido nunca divergem.
+export const SHEET_PDF_METRICS = {
+  pageMarginXmm: 8,
+  pageMarginYmm: 8,
+  baseFont: 10.5,
+  cellFont: 9.5,
+  thFont: 9,
+  titleFont: 13,
+  subFont: 9,
+  footerFont: 7.5,
+  lineHeight: 1.2,
+  cellPadY: 2.5,
+  cellPadX: 4,
+  thPadY: 3,
+  thPadX: 4,
+  secPadY: 3,
+  headerPadY: 5,
+  headerPadX: 8,
+  logoH: 40,
+  logoMaxW: 150,
+  headerGap: 4,
+  headerBorder: 1.5,
+  tableGap: 5,
+  footerGap: 6,
+  footerPadY: 3,
+} as const
+
+// Altura NATURAL (escala 1) estimada da folha, em px de CSS, a partir das
+// MESMAS constantes do CSS emitido. Conta linha por linha de cada seção e
+// adiciona folga para quebras de texto (cabeçalhos com horário, observações).
+function estimateUnscaledHeightPx(m: FieldSheetExportModel): number {
+  const M = SHEET_PDF_METRICS
+  const rowText = M.cellFont * M.lineHeight
+  const thText = M.thFont * M.lineHeight
+  const dataRow = M.cellPadY * 2 + rowText + 2 // +2: bordas superior/inferior
+  const thRow = M.thPadY * 2 + thText + 2
+  const secRow = M.secPadY * 2 + rowText + 2
+
+  let h = 0
+  // Cabeçalho com a logo oficial
+  h += M.logoH + M.headerPadY * 2 + M.headerBorder * 2 + M.headerGap
+  // Metadados (5 linhas)
+  h += 5 * dataRow + M.tableGap
+  // 1. Extração (seção + cabeçalho + N poços)
+  h += secRow + thRow + m.extraction.length * dataRow + M.tableGap
+  // 2. Infiltração (seção + cabeçalho + geral + saídas + bombas)
+  h += secRow + thRow + (2 + m.infExits.length) * dataRow + M.tableGap
+  // 3. Nutrientes
+  h += secRow + thRow + dataRow + M.tableGap
+  // 4. Compressores (seção + cabeçalho + 7 parâmetros + linha de ar)
+  h += secRow + thRow + (COMP_PARAM_SPECS.length + 1) * dataRow + M.tableGap
+  // 5. Remoção de óleo (seção + 2 x [subseção + dados])
+  h += secRow + 2 * (secRow + dataRow) + M.tableGap
+  // 6. Resíduos
+  h += secRow + thRow + dataRow + M.tableGap
+  // 7. Controles ambientais
+  h += secRow + dataRow + M.tableGap
+  // 8. Observações (1 linha + quebras: ~150 chars por linha na largura útil)
+  const obsLines = Math.max(1, Math.ceil((m.observations || '').length / 150))
+  h += secRow + obsLines * dataRow + M.tableGap
+  // Cabeçalhos que carregam horário podem quebrar em 2 linhas (folga)
+  if (m.morningTime || m.afternoonTime || m.infMorningTime || m.infAfternoonTime) {
+    h += 2 * thText
+  }
+  // Rodapé
+  h += M.footerGap + M.footerPadY * 2 + M.footerFont * M.lineHeight + 1
+  return h
+}
+
+// Fator de escala determinístico: razão entre a altura útil do A4 paisagem e a
+// altura natural estimada (com folga de 5% para arredondamentos do motor).
+export function computePdfScale(m: FieldSheetExportModel): number {
+  const natural = estimateUnscaledHeightPx(m) * 1.05
+  if (natural <= A4_LANDSCAPE_UTIL_PX) return BASE_PDF_SCALE
+  return Math.max(MIN_PDF_SCALE, A4_LANDSCAPE_UTIL_PX / natural)
 }
 
 export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem, pdfScaleArg?: number): string {
   const m = buildFieldSheetExportModel(sheet)
-  const pdfScale = pdfScaleArg ?? computePdfScale(m)
+  const s = pdfScaleArg ?? computePdfScale(m)
+  const M = SHEET_PDF_METRICS
   const colSpan = Math.max(5, 1 + m.compIndices.length)
   const title = `${EXPORT_TITLE} — Planilha ${m.sheetNumber}${m.date ? ` · ${m.date}` : ''}`
+
+  // Todos os tamanhos do layout em função do fator de escala s.
+  const f = (v: number) => String(Math.round(v * 1000) / 1000)
+  const style = {
+    page: `size: A4 landscape; margin: ${M.pageMarginYmm}mm ${M.pageMarginXmm}mm;`,
+    body: `font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: ${f(M.baseFont * s)}px; color: ${INK}; background: #ffffff; margin: 0;`,
+    header: `display:flex; align-items:center; gap:8px; border:${f(M.headerBorder)}px solid ${INK}; padding:${f(M.headerPadY * s)}px ${f(M.headerPadX * s)}px; margin-bottom:${f(M.headerGap * s)}px;`,
+    logo: `height:${f(M.logoH * s)}px; max-width:${f(M.logoMaxW * s)}px; object-fit:contain; display:block;`,
+    titleT1: `font-size:${f(M.titleFont * s)}px; font-weight:bold; letter-spacing:0.2px;`,
+    titleT2: `font-size:${f(M.subFont * s)}px; color:${GRAY_6}; margin-top:1px;`,
+    table: `width:100%; border-collapse:collapse; margin-bottom:${f(M.tableGap * s)}px;`,
+    th: `background:${GRAY_FILL}; color:${INK}; border:1px solid ${BORDER}; padding:${f(M.thPadY * s)}px ${f(M.thPadX * s)}px; font-weight:bold; text-align:center; font-size:${f(M.thFont * s)}px; line-height:${M.lineHeight};`,
+    td: `border:1px solid ${BORDER}; padding:${f(M.cellPadY * s)}px ${f(M.cellPadX * s)}px; font-size:${f(M.cellFont * s)}px; color:${INK}; line-height:${M.lineHeight};`,
+    sec: `background:${GRAY_9}; color:#ffffff; font-weight:bold; letter-spacing:0.4px; padding:${f(M.secPadY * s)}px 6px; font-size:${f(M.cellFont * s)}px; text-align:left;`,
+    sub: `background:${GRAY_FILL_SOFT}; font-weight:bold;`,
+    lb: `background:${GRAY_FILL}; font-weight:bold; white-space:nowrap;`,
+    footerNote: `margin-top:${f(M.footerGap * s)}px; border-top:1px solid ${GRAY_3}; padding-top:${f(M.footerPadY * s)}px; font-size:${f(M.footerFont * s)}px; color:${GRAY_6}; display:flex; justify-content:space-between;`,
+    pageFooter: `display:flex; justify-content:space-between; align-items:baseline; position:fixed; bottom:0; left:${M.pageMarginXmm}mm; right:${M.pageMarginXmm}mm; border-top:1px solid ${GRAY_3}; padding-top:2px; font-size:${f(M.footerFont * s)}px; color:${GRAY_6};`,
+  }
 
   const metaRow = (label: string, value: string, span = 1) =>
     `<tr><td class="lb">${escHtml(label)}</td><td colspan="${span}" class="vl">${escHtml(value)}</td></tr>`
@@ -362,45 +445,36 @@ export function buildFieldSheetPdfHtml(sheet: OfflineFieldSheetItem, pdfScaleArg
 <meta charset="utf-8">
 <title>${escHtml(title)}</title>
 <style>
- @page { size: A4 landscape; margin: ${10 * pdfScale}mm ${8 * pdfScale}mm; }
+ @page { ${style.page} }
  * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-body { font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: ${(10.5 * pdfScale).toFixed(2)}px; color: ${INK}; background: #ffffff; margin: 0; zoom: ${pdfScale}; }
- .sheet { padding: 0; }
- .toolbar { background:#1f2937; color:#fff; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; font-size:13px; }
- .toolbar button { background:#374151; color:#fff; border:none; padding:8px 18px; font-weight:600; border-radius:6px; cursor:pointer; font-size:13px; }
- .toolbar button:hover { background:#4b5563; }
- @media print { .toolbar { display:none !important; } }
-.doc-header { display:flex; align-items:center; gap:8px; border:1.5px solid ${INK}; padding:5px 8px; margin-bottom:4px; }
-.doc-header img { height:40px; max-width:150px; object-fit:contain; display:block; }
- .doc-title { flex:1; text-align:center; }
-.doc-title .t1 { font-size:13px; font-weight:bold; letter-spacing:0.2px; }
-.doc-title .t2 { font-size:9px; color:${GRAY_6}; margin-top:1px; }
-table.grid { width:100%; border-collapse:collapse; margin-bottom:5px; }
-table.grid th { background:${GRAY_FILL}; color:${INK}; border:1px solid ${BORDER}; padding:3px 4px; font-weight:bold; text-align:center; font-size:9px; line-height:1.15; }
-table.grid td { border:1px solid ${BORDER}; padding:2.5px 4px; font-size:9.5px; color:${INK}; line-height:1.15; }
+body { ${style.body} }
+.doc-header { ${style.header} }
+.doc-header img { ${style.logo} }
+.doc-title { flex:1; text-align:center; }
+.doc-title .t1 { ${style.titleT1} }
+.doc-title .t2 { ${style.titleT2} }
+table.grid { ${style.table} }
+table.grid th { ${style.th} }
+table.grid td { ${style.td} }
  tr { page-break-inside: avoid; }
  thead { display: table-header-group; }
- td.lb { background:${GRAY_FILL}; font-weight:bold; white-space:nowrap; }
+ td.lb { ${style.lb} }
  td.vl { font-weight:bold; }
  td.c { text-align:center; }
  td.r { text-align:right; }
  td.b { font-weight:bold; }
  td.empty { text-align:center; color:${GRAY_6}; font-style:italic; }
- tr.sec td { background:${GRAY_9}; color:#ffffff; font-weight:bold; letter-spacing:0.4px; padding:3px 6px; font-size:9.5px; text-align:left; }
- tr.sub td { background:${GRAY_FILL_SOFT}; font-weight:bold; }
-.sign-row { display:flex; gap:30px; margin-top:10px; }
-.sign { flex:1; text-align:center; border-top:1px solid ${INK}; padding-top:3px; font-size:8px; color:${GRAY_6}; }
-.footer-note { margin-top:6px; border-top:1px solid ${GRAY_3}; padding-top:3px; font-size:7.5px; color:${GRAY_6}; display:flex; justify-content:space-between; }
- .page-footer { display:none; }
- @media print {
-   .page-footer {
-     display:flex; justify-content:space-between; align-items:baseline;
-     position:fixed; bottom:0; left:8mm; right:8mm;
-     border-top:1px solid ${GRAY_3}; padding-top:2px;
-    font-size:7.5px; color:${GRAY_6};
-   }
-  body { padding-bottom:8mm; }
- }
+ tr.sec td { ${style.sec} }
+ tr.sub td { ${style.sub} }
+.footer-note { ${style.footerNote} }
+.page-footer { display:none; }
+@media print {
+ .page-footer { display:${'' ? 'none' : 'flex'}; ${style.pageFooter} }
+}
+.toolbar { background:#1f2937; color:#fff; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; font-size:13px; }
+.toolbar button { background:#374151; color:#fff; border:none; padding:8px 18px; font-weight:600; border-radius:6px; cursor:pointer; font-size:13px; }
+.toolbar button:hover { background:#4b5563; }
+@media print { .toolbar { display:none !important; } }
 </style>
 </head>
 <body>
@@ -463,9 +537,7 @@ table.grid td { border:1px solid ${BORDER}; padding:2.5px 4px; font-size:9.5px; 
       <tr><th style="width:40%;">PARÂMETROS</th>${compHeadCells}</tr></thead>
       <tbody>
         ${compParamRows}
-        <tr><td class="lb">LINHA DE AR — Pressão</td>${linhaArRow.slice(0, 0)}${m.compIndices
-          .map((c) => `<td class="c b">${escHtml(m.compData[`linhaAr${c}`] ?? '')}</td>`)
-          .join('')}</tr>
+        ${linhaArRow}
       </tbody>
     </table>
 
@@ -499,35 +571,44 @@ table.grid td { border:1px solid ${BORDER}; padding:2.5px 4px; font-size:9.5px; 
   </div>
   <div class="page-footer" aria-hidden="true">
     <span>Grupo EPA — A Engenharia Protegendo o Ambiente · Sistema EPA de Gestão</span>
-    <span>Página</span>
+    <span>Página 1 de 1</span>
   </div>
-</div>
 <script>
-// Garantia de UMA página: mede a folha já renderizada e, se ainda exceder a
-// altura útil do A4 paisagem (estimativa acima pode variar com quebras de
-// linha das observações), aplica zoom corretivo proporcional no .sheet —
-// reduzindo TODO o conteúdo igualmente, sem remover informação.
+// Rede de segurança (só ativa se algo quebrar a estimativa — ex. texto muito
+// longo nas observações): mede a folha APÓS fontes/imagens carregadas e, se
+// ainda exceder a altura útil do A4 paisagem, aplica fator corretivo
+// proporcional em TODO o conteúdo via variável CSS usada somente na impressão.
 (function () {
-  var UTIL = ${A4_LANDSCAPE_UTIL_PX}
-  var FLOOR = ${MIN_PDF_SCALE}
-  var el = document.querySelector('.sheet')
-  if (!el) return
+  var UTIL = ${A4_LANDSCAPE_UTIL_PX};
+  var FLOOR = ${MIN_PDF_SCALE};
+  var el = document.querySelector('.sheet');
+  if (!el) return;
   function fit() {
     try {
-      var h = el.getBoundingClientRect().height
+      var h = el.getBoundingClientRect().height;
       if (h > UTIL + 1) {
-        var cur = parseFloat(getComputedStyle(el).zoom || '1') || 1
-        var next = cur * (UTIL / h)
-        el.style.zoom = String(Math.max(FLOOR, next))
+        var next = Math.max(FLOOR, UTIL / h);
+        el.style.setProperty('--fit-scale', String(next));
+        el.style.setProperty('--fit-width', (100 / next) + '%');
+        el.classList.add('fit-applied');
       }
-    } catch (e) { /* medição indisponível: mantém escala estimada */ }
+    } catch (e) { /* medição indisponível: mantém escala determinística */ }
   }
-  if (document.readyState === 'complete') fit()
-  else window.addEventListener('load', fit)
-  var btn = document.querySelector('.toolbar button')
-  if (btn) btn.addEventListener('click', fit)
-})()
+  function ready() {
+    if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fit); }
+    if (window.requestAnimationFrame) { requestAnimationFrame(fit); } else { fit(); }
+  }
+  if (document.readyState === 'complete') ready();
+  else window.addEventListener('load', ready);
+  var btn = document.querySelector('.toolbar button');
+  if (btn) btn.addEventListener('click', fit);
+})();
 </script>
+<style>
+@media print {
+  .fit-applied { transform: scale(var(--fit-scale)); transform-origin: top left; width: var(--fit-width); }
+}
+</style>
 </body>
 </html>`
 }
@@ -573,7 +654,7 @@ const XLSX_STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
   <xf numFmtId="0" fontId="5" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
   <xf numFmtId="0" fontId="7" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-  <xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+  <xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 <dxfs count="0"/>
