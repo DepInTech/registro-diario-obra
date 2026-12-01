@@ -1,16 +1,16 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (c) => {
-  const auth = c.get('authRecord')
+routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
+  const auth = e.auth
   if (!auth) {
-    return c.json(401, { error: 'Não autenticado' })
+    return e.json(401, { error: 'Não autenticado' })
   }
   const role = auth.getString('role')
   if (role !== 'admin') {
-    return c.json(403, { error: 'Exportação permitida apenas para Administradores' })
+    return e.json(403, { error: 'Exportação permitida apenas para Administradores' })
   }
 
-  const id = c.pathParam('id')
+  const id = e.request.pathValue('id')
   const rdo = $app.findRecordById('reports_rdo', id)
   const project = $app.findRecordById('projects', rdo.getString('project'))
   const client = $app.findRecordById('clients', project.getString('client'))
@@ -107,7 +107,6 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (c) => {
 
   // Photos
   const photos = $app.findRecordsByFilter('report_photos', `report = "${id}"`, 'order')
-  let photoCards = ''
   let fieldPhotoHtml = ''
 
   const fieldPhotoRecord = photos.find((p) => p.getString('category') === 'field_inspection')
@@ -129,59 +128,6 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (c) => {
         <img src="${fieldSrc}" style="width:100%;max-height:480px;object-fit:contain;border:1px solid #000;display:block;margin:0 auto;" alt="${fieldCaption}" />
       </div>
     </div>`
-  }
-
-  if (generalPhotos.length > 0) {
-    let photoPairs = []
-    for (let i = 0; i < generalPhotos.length; i += 2) {
-      photoPairs.push(generalPhotos.slice(i, i + 2))
-    }
-
-    photoPairs.forEach((pair, pairIdx) => {
-      const idx1 = pairIdx * 2 + 1
-      const p1 = pair[0]
-      const img1 = p1.getString('image')
-      const src1 = img1
-        ? `/api/files/report_photos/${p1.id}/${img1}`
-        : 'https://img.usecurling.com/p/640/420?q=monitoring%20well'
-
-      let img2Block = ''
-      let defaultCaption = ''
-      if (pair.length > 1) {
-        const idx2 = pairIdx * 2 + 2
-        const p2 = pair[1]
-        const img2 = p2.getString('image')
-        const src2 = img2
-          ? `/api/files/report_photos/${p2.id}/${img2}`
-          : 'https://img.usecurling.com/p/640/420?q=monitoring%20well'
-
-        img2Block = `<div style="flex:1;text-align:center;">
-          <img src="${src2}" style="width:100%;height:320px;object-fit:cover;display:block;" />
-        </div>`
-
-        const str1 = String(idx1).padStart(2, '0')
-        const str2 = String(idx2).padStart(2, '0')
-        defaultCaption = `Fotos ${str1} e ${str2} – ${p1.getString('caption') || p2.getString('caption') || 'Registro fotográfico de campo'}`
-      } else {
-        const str1 = String(idx1).padStart(2, '0')
-        defaultCaption = `Foto ${str1} – ${p1.getString('caption') || 'Registro fotográfico de campo'}`
-      }
-
-      photoCards += `
-      <div style="margin-top:14px;border:1px solid #000;break-inside:avoid;page-break-inside:avoid;background:#fff;">
-        <div style="display:flex;flex-direction:row;gap:6px;padding:6px;border-bottom:1px solid #000;">
-          <div style="flex:1;text-align:center;">
-            <img src="${src1}" style="width:100%;height:320px;object-fit:cover;display:block;" />
-          </div>
-          ${img2Block}
-        </div>
-        <div style="padding:6px 10px;text-align:center;font-size:10.5px;font-weight:bold;color:#000;">
-          ${defaultCaption}
-        </div>
-      </div>`
-    })
-  } else {
-    photoCards = `<p style="border:1px solid #000;padding:12px;text-align:center;font-size:11px;margin-top:10px;">Sem registros fotográficos adicionados.</p>`
   }
 
   // Logo oficial EPA
@@ -246,68 +192,41 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (c) => {
     </div>
   `
 
-  // Fotos em pares
+  // Fotos em grade 2×2 — até 4 por página, ordem original, cada célula com
+  // a imagem proporcional (object-fit: contain, sem corte/distorção) e legenda.
   let photoPagesHtml = []
   if (generalPhotos.length > 0) {
-    let photoPairs = []
-    for (let i = 0; i < generalPhotos.length; i += 2) {
-      photoPairs.push(generalPhotos.slice(i, i + 2))
-    }
-
-    photoPairs.forEach((pair, pairIdx) => {
-      const idx1 = pairIdx * 2 + 1
-      const p1 = pair[0]
-      const img1 = p1.getString('image')
-      const src1 = img1
-        ? `/api/files/report_photos/${p1.id}/${img1}`
+    const photoSrcOf = (p) => {
+      const img = p.getString('image')
+      return img
+        ? `/api/files/report_photos/${p.id}/${img}`
         : 'https://img.usecurling.com/p/640/420?q=monitoring%20well'
-
-      let img2Block = ''
-      let defaultCaption = ''
-      if (pair.length > 1) {
-        const idx2 = pairIdx * 2 + 2
-        const p2 = pair[1]
-        const img2 = p2.getString('image')
-        const src2 = img2
-          ? `/api/files/report_photos/${p2.id}/${img2}`
-          : 'https://img.usecurling.com/p/640/420?q=monitoring%20well'
-
-        img2Block = `<td style="width:50%;padding:4px;text-align:center;border:none;vertical-align:top;">
-          <img src="${src2}" style="width:100%;max-height:360px;object-fit:cover;border:1px solid #000;display:block;" alt="Foto ${idx2}" />
-        </td>`
-
-        const str1 = String(idx1).padStart(2, '0')
-        const str2 = String(idx2).padStart(2, '0')
-        defaultCaption = `Fotos ${str1} e ${str2} – ${p1.getString('caption') || p2.getString('caption') || 'Tamponamento do poço.'}`
-      } else {
-        const str1 = String(idx1).padStart(2, '0')
-        defaultCaption = `Foto ${str1} – ${p1.getString('caption') || 'Tamponamento do poço.'}`
-      }
-
-      const isFirst = pairIdx === 0
+    }
+    for (let pageStart = 0; pageStart < generalPhotos.length; pageStart += 4) {
+      const pagePhotos = generalPhotos.slice(pageStart, pageStart + 4)
+      const cells = pagePhotos
+        .map((p, cellIdx) => {
+          const photoNum = pageStart + cellIdx + 1
+          const caption = `Foto ${String(photoNum).padStart(2, '0')} – ${p.getString('caption') || 'Registro fotográfico de campo'}`
+          return `
+              <div class="photo-cell">
+                <img src="${photoSrcOf(p)}" alt="Foto ${photoNum}" />
+                <div class="photo-cell-caption">${caption}</div>
+              </div>`
+        })
+        .join('')
+      const isFirst = pageStart === 0
       photoPagesHtml.push(`
         <div class="rdo-page">
           ${pageHeaderHtml}
           <div class="rdo-page-content">
             ${isFirst ? `<div style="font-size:11px;font-weight:normal;margin-bottom:8px;text-align:center;">As fotos 01 a ${String(generalPhotos.length).padStart(2, '0')} evidenciam os trabalhos executados.</div>` : ''}
-            <div class="photo-pair-block">
-              <table style="width:100%;border-collapse:collapse;border:none;">
-                <tr>
-                  <td style="width:50%;padding:4px;text-align:center;border:none;vertical-align:top;">
-                    <img src="${src1}" style="width:100%;max-height:360px;object-fit:cover;border:1px solid #000;display:block;" alt="Foto ${idx1}" />
-                  </td>
-                  ${img2Block}
-                </tr>
-              </table>
-              <div class="photo-caption-box">
-                ${defaultCaption}
-              </div>
-            </div>
+            <div class="photo-grid">${cells}</div>
           </div>
           ${pageFooterHtml}
         </div>
       `)
-    })
+    }
   }
 
   const html = `<!doctype html>
@@ -468,17 +387,38 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (c) => {
         color: #000000;
       }
 
-      /* Fotos e Legendas */
-      .photo-pair-block {
+      /* Fotos e Legendas — grade 2×2 (até 4 fotos por página) */
+      .photo-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        grid-template-rows: repeat(2, minmax(0, 1fr));
+        gap: 8px;
         width: 100%;
+        flex: 1;
         margin-top: 10px;
+        min-height: 0;
       }
-      .photo-caption-box {
+      .photo-cell {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
         border: 1px solid #000000;
+        background: #ffffff;
+      }
+      .photo-cell img {
+        flex: 1;
+        min-height: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+        background: #ffffff;
+      }
+      .photo-cell-caption {
+        border-top: 1px solid #000000;
         text-align: center;
         font-size: 10px;
         padding: 5px 8px;
-        margin-top: 4px;
         background: #ffffff;
         font-weight: bold;
         color: #000000;

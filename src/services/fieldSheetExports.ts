@@ -492,10 +492,6 @@ table.grid td { border:1px solid ${BORDER}; padding:2.5px 4px; font-size:9.5px; 
       <tbody><tr><td colspan="${colSpan}" style="white-space:pre-wrap;">${escHtml(m.observations)}</td></tr></tbody>
     </table>
 
-    <div class="sign-row">
-      <div class="sign">${escHtml(m.operatorName || 'Técnico / Responsável')}<br/>Técnico / Responsável</div>
-      <div class="sign">&nbsp;<br/>Visto — Coordenação</div>
-    </div>
     <div class="footer-note">
       <span>Grupo EPA — Controle Operacional Diário de Remediação</span>
       <span>Planilha Nº ${escHtml(m.sheetNumber)}${m.date ? ` · ${escHtml(m.date)}` : ''}</span>

@@ -3868,50 +3868,38 @@ function generateLocalPdfPrint(report: OfflineRdoItem) {
     }`
   }
 
-  // Seção de Fotos em Pares (páginas individuais de fotos com cabeçalho)
+  // Seção de Fotos: grade 2×2 — até 4 fotos por página, na ordem original,
+  // cada célula com a imagem proporcional (sem corte/distorção) e a própria legenda
   const photoPagesHtml: string[] = []
   if (report.photos && report.photos.length > 0) {
-    for (let i = 0; i < report.photos.length; i += 2) {
-      const p1 = report.photos[i]
-      const p2 = report.photos[i + 1]
-      const src1 =
-        p1.dataUrl ||
-        (p1.image?.startsWith('http')
-          ? p1.image
-          : p1.image
-            ? `${pb.baseUrl}/api/files/report_photos/${p1.id}/${p1.image}`
-            : 'https://img.usecurling.com/p/640/420?q=monitoring%20well')
-      const src2 = p2
-        ? p2.dataUrl ||
-          (p2.image?.startsWith('http')
-            ? p2.image
-            : p2.image
-              ? `${pb.baseUrl}/api/files/report_photos/${p2.id}/${p2.image}`
-              : 'https://img.usecurling.com/p/640/420?q=monitoring%20well')
-        : ''
+    const photoSrcOf = (p: (typeof report.photos)[number]) =>
+      p.dataUrl ||
+      (p.image?.startsWith('http')
+        ? p.image
+        : p.image
+          ? `${pb.baseUrl}/api/files/report_photos/${p.id}/${p.image}`
+          : 'https://img.usecurling.com/p/640/420?q=monitoring%20well')
 
-      const label = `Fotos ${String(i + 1).padStart(2, '0')}${p2 ? ` e ${String(i + 2).padStart(2, '0')}` : ''} – ${p1.caption || 'Tamponamento do poço.'}`
-      const isFirstPhotoPage = i === 0
+    for (let pageStart = 0; pageStart < report.photos.length; pageStart += 4) {
+      const pagePhotos = report.photos.slice(pageStart, pageStart + 4)
+      const cells = pagePhotos
+        .map((p, cellIdx) => {
+          const photoNum = pageStart + cellIdx + 1
+          const caption = `Foto ${String(photoNum).padStart(2, '0')} – ${p.caption || 'Registro fotográfico de campo'}`
+          return `
+              <div class="photo-cell">
+                <img src="${photoSrcOf(p)}" alt="Foto ${photoNum}" />
+                <div class="photo-cell-caption">${caption}</div>
+              </div>`
+        })
+        .join('')
+      const isFirstPhotoPage = pageStart === 0
       photoPagesHtml.push(`
         <div class="rdo-page">
           ${renderPageHeader()}
           <div class="rdo-page-content">
             ${isFirstPhotoPage ? `<div style="font-size:11px;font-weight:normal;margin-bottom:8px;text-align:center;">As fotos 01 a ${String(report.photos.length).padStart(2, '0')} evidenciam os trabalhos executados.</div>` : ''}
-            <div class="photo-pair-block">
-              <table style="width:100%;border-collapse:collapse;border:none;">
-                <tr>
-                  <td style="width:50%;padding:4px;text-align:center;border:none;vertical-align:top;">
-                    <img src="${src1}" style="width:100%;max-height:360px;object-fit:cover;border:1px solid #000;display:block;" alt="Foto ${i + 1}" />
-                  </td>
-                  <td style="width:50%;padding:4px;text-align:center;border:none;vertical-align:top;">
-                    ${src2 ? `<img src="${src2}" style="width:100%;max-height:360px;object-fit:cover;border:1px solid #000;display:block;" alt="Foto ${i + 2}" />` : ''}
-                  </td>
-                </tr>
-              </table>
-              <div class="photo-caption-box">
-                ${label}
-              </div>
-            </div>
+            <div class="photo-grid">${cells}</div>
           </div>
           ${renderPageFooter()}
         </div>
@@ -4077,17 +4065,38 @@ function generateLocalPdfPrint(report: OfflineRdoItem) {
         color: #000000;
       }
 
-      /* Fotos e Legendas */
-      .photo-pair-block {
+      /* Fotos e Legendas — grade 2×2 (até 4 fotos por página) */
+      .photo-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        grid-template-rows: repeat(2, minmax(0, 1fr));
+        gap: 8px;
         width: 100%;
+        flex: 1;
         margin-top: 10px;
+        min-height: 0;
       }
-      .photo-caption-box {
+      .photo-cell {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
         border: 1px solid #000000;
+        background: #ffffff;
+      }
+      .photo-cell img {
+        flex: 1;
+        min-height: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+        background: #ffffff;
+      }
+      .photo-cell-caption {
+        border-top: 1px solid #000000;
         text-align: center;
         font-size: 10px;
         padding: 5px 8px;
-        margin-top: 4px;
         background: #ffffff;
         font-weight: bold;
         color: #000000;
