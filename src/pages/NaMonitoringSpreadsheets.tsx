@@ -20,6 +20,7 @@ import {
   AlertTriangle,
   Loader2,
   Lock,
+  BarChart3,
 } from 'lucide-react'
 import { printNaSheet, chunkInto4Columns, get4ColumnRows } from '@/services/naSheetExport'
 import { Button } from '@/components/ui/button'
@@ -77,7 +78,10 @@ const NA_RETURN_OPTIONS = [
   { id: 'readings', label: 'Leituras dos poços (NA/NO)' },
 ] as const
 
-export function NaMonitoringPage({ query = '' }: { query?: string }) {
+export function NaMonitoringPage({
+  query = '',
+  onOpenDashboard,
+}: { query?: string; onOpenDashboard?: () => void } = {}) {
   const { user } = useAuth()
   const { toast } = useToast()
 
@@ -1713,6 +1717,17 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
         </div>
 
         <div className="flex items-center gap-2">
+          {isAdmin && (
+            <Button
+              onClick={onOpenDashboard}
+              variant="outline"
+              className="border-sky-300 text-sky-800 hover:bg-sky-50 dark:border-sky-800 dark:text-sky-300 min-h-[42px] px-3"
+            >
+              <BarChart3 className="mr-2 h-4 w-4" />
+              Ver Dashboard
+            </Button>
+          )}
+
           {isAdmin && (
             <Button
               onClick={() => setActiveTab('configs')}

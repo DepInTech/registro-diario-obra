@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  BarChart3,
   Sun,
   Users,
   Wifi,
@@ -60,6 +61,7 @@ export type Page =
   | 'fields'
   | 'insitu'
   | 'na_monitoring'
+  | 'na_dashboard'
   | 'users'
   | 'audit'
 
@@ -92,6 +94,7 @@ const allPrimary = [
   },
 ]
 const admin = [
+  { id: 'na_dashboard' as Page, label: 'Dashboard de Monitoramento', icon: BarChart3 },
   { id: 'users' as Page, label: 'Gestão de usuários', icon: Users },
   { id: 'audit' as Page, label: 'Logs de auditoria', icon: ShieldCheck },
 ]
@@ -107,6 +110,10 @@ const titles: Record<Page, { title: string; subtitle: string }> = {
   na_monitoring: {
     title: "Monitoramento do Nível d'Água",
     subtitle: 'Medições de NA e NO com poços por área',
+  },
+  na_dashboard: {
+    title: 'Dashboard de Monitoramento NA/NO',
+    subtitle: 'Visão analítica de NA, NO e fase livre por campanha',
   },
   users: { title: 'Gestão de usuários', subtitle: 'Acessos, perfis e atribuições por projeto' },
   audit: { title: 'Logs de auditoria', subtitle: 'Rastreabilidade completa de ações no sistema' },

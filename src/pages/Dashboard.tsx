@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   Activity,
+  BarChart3,
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
@@ -1061,6 +1062,24 @@ export function Dashboard({ navigate }: { navigate: (page: Page) => void }) {
                     <p className="text-xs font-semibold">Planilha de NA</p>
                     <p className="text-[10px] text-slate-500">
                       Registrar e consultar monitoramentos do nível d'água
+                    </p>
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 text-slate-400 shrink-0" />
+              </button>
+            )}
+
+            {user?.role === 'admin' && (
+              <button
+                onClick={() => navigate('na_dashboard')}
+                className="flex items-center justify-between rounded-xl border p-3.5 text-left transition hover:border-emerald-400 hover:bg-emerald-50/40 dark:border-slate-800 dark:hover:bg-slate-900/60"
+              >
+                <div className="flex items-center gap-3">
+                  <BarChart3 className="h-5 w-5 text-emerald-700" />
+                  <div>
+                    <p className="text-xs font-semibold">Dashboard de Monitoramento NA/NO</p>
+                    <p className="text-[10px] text-slate-500">
+                      Indicadores, gráficos e histórico de campanhas por poço
                     </p>
                   </div>
                 </div>
