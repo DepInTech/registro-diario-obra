@@ -498,10 +498,18 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
     }
 
     try {
+      const origStatus = sheetFormData.status || 'draft'
+      // Guard do servidor (in_situ_na_approval_guard.js): a partir de 'returned' só
+      // existe transição para 'submitted'. O botão "Salvar Correção" pede 'draft',
+      // mas gravar 'returned' → 'draft' dá 400: o salvamento da correção PERMANECE
+      // em 'returned' (padrão effectiveStatus da Planilha de Campo). O reenvio é
+      // feito pelo botão "Reenviar para aprovação" ('submitted').
+      const effectiveStatus =
+        origStatus === 'returned' && newStatus === 'draft' ? 'returned' : newStatus || origStatus
       const payload: Partial<NaSheet> = {
         ...sheetFormData,
         id: selectedSheet?.id,
-        status: newStatus || sheetFormData.status || 'draft',
+        status: effectiveStatus,
         // Fluxo de aprovação: no reenvio, o guard do servidor mantém a lista do Admin
         returned_fields: sheetFormData.returned_fields ?? null,
       }
@@ -509,10 +517,13 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
       setSelectedSheet(saved)
       setSheetFormData({ ...saved, readings: saved.readings || [] })
       toast({
-        title: 'Planilha de NA salva!',
+        title:
+          effectiveStatus === 'submitted'
+            ? 'Planilha enviada para aprovação!'
+            : 'Planilha de NA salva!',
         description:
-          newStatus === 'submitted'
-            ? 'Planilha enviada para aprovação.'
+          effectiveStatus === 'submitted'
+            ? 'O registro voltou para a análise do Administrador.'
             : 'As leituras de NA/NO foram registradas.',
       })
       loadAll()
