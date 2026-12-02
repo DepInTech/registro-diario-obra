@@ -331,6 +331,14 @@ export function InSituPage({ query = '' }: { query?: string }) {
 
     try {
       setIsSaving(true)
+      const origStatus = formData.status || 'draft'
+      // Guard do servidor (in_situ_na_approval_guard.js): a partir de 'returned' só
+      // existe transição para 'submitted'. O botão "Salvar Correção" pede 'draft',
+      // mas gravar 'returned' → 'draft' dá 400: o salvamento da correção PERMANECE
+      // em 'returned' (padrão effectiveStatus do Monitoramento de NA). O reenvio é
+      // feito pelo botão "Reenviar para aprovação" ('submitted').
+      const effectiveStatus =
+        origStatus === 'returned' && newStatus === 'draft' ? 'returned' : newStatus || origStatus
       const payload: Partial<InSituSheet> = {
         ...formData,
         date: formData.rev_date || '', // mantém sincronizado para compatibilidade
@@ -338,7 +346,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
         rev_date: formData.rev_date || '',
         nutrient_rows: currentRows,
         id: selectedSheet?.id,
-        status: newStatus || formData.status || 'draft',
+        status: effectiveStatus,
         // Fluxo de aprovação: essas colunas só são alteradas aqui quando o Admin
         // aprova/devolve; o guard do servidor descarta tentativa do técnico.
         review_notes: reviewNotes || formData.review_notes || '',

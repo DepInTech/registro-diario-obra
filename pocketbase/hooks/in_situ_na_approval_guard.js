@@ -56,9 +56,10 @@ onRecordUpdateRequest((e) => {
       const audits = $app.findCollectionByNameOrId('audit_logs')
       const log = new Record(audits)
       log.set('action', 'rejected')
-      log.set('user', auth.id)
-      log.set('record_id', e.record.id)
-      log.set('details', colName + ': ' + reason)
+      log.set('actor', auth.id)
+      log.set('entity', colName)
+      log.set('entity_record', e.record.id)
+      log.set('details', { reason: colName + ': ' + reason })
       $app.save(log)
     } catch (err) {
       // Auditoria não deve bloquear a resposta do guard
