@@ -8,6 +8,7 @@ import { FieldSpreadsheets } from '@/pages/FieldSpreadsheets'
 import { InSituPage } from '@/pages/InSituSpreadsheets'
 import { NaMonitoringPage } from '@/pages/NaMonitoringSpreadsheets'
 import { NaMonitoringDashboard } from '@/pages/NaMonitoringDashboard'
+import { NaDashboardPreview } from '@/pages/NaDashboardPreview'
 import { UsersPage } from '@/pages/Users'
 import { AuditPage } from '@/pages/Audit'
 import { LoginPage } from '@/pages/Login'
@@ -28,7 +29,10 @@ export default function Index() {
     const role = user?.role
 
     if (
-      (targetPage === 'users' || targetPage === 'audit' || targetPage === 'na_dashboard') &&
+      (targetPage === 'users' ||
+        targetPage === 'audit' ||
+        targetPage === 'na_dashboard' ||
+        targetPage === 'na_dashboard_preview') &&
       role !== 'admin'
     ) {
       toast({
@@ -47,7 +51,13 @@ export default function Index() {
   useEffect(() => {
     if (!user) return
     const role = user.role
-    if ((page === 'users' || page === 'audit' || page === 'na_dashboard') && role !== 'admin') {
+    if (
+      (page === 'users' ||
+        page === 'audit' ||
+        page === 'na_dashboard' ||
+        page === 'na_dashboard_preview') &&
+      role !== 'admin'
+    ) {
       toast({
         title: 'Você não possui permissão para esta função.',
         description: 'Redirecionando para Visão Geral.',
@@ -134,6 +144,7 @@ export default function Index() {
       {page === 'na_dashboard' && user?.role === 'admin' && (
         <NaMonitoringDashboard onOpenModule={() => handleNavigate('na_monitoring')} />
       )}
+      {page === 'na_dashboard_preview' && user?.role === 'admin' && <NaDashboardPreview />}
       {page === 'users' && user?.role === 'admin' && <UsersPage />}
       {page === 'audit' && user?.role === 'admin' && <AuditPage />}
       {/* Fallback de navegação se o usuário tiver perfil que não se enquadre na rota */}
@@ -144,7 +155,10 @@ export default function Index() {
         page === 'na_dashboard') &&
         user?.role !== 'admin' &&
         user?.role !== 'technician' && <Dashboard navigate={handleNavigate} />}
-      {(page === 'users' || page === 'audit' || page === 'na_dashboard') &&
+      {(page === 'users' ||
+        page === 'audit' ||
+        page === 'na_dashboard' ||
+        page === 'na_dashboard_preview') &&
         user?.role !== 'admin' && <Dashboard navigate={handleNavigate} />}
       <Toaster />
     </Layout>
