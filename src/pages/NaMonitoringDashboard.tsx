@@ -4,7 +4,6 @@
  * gráficos e tabela analítica. NÃO grava nada; NÃO altera a sincronização.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -65,6 +64,7 @@ import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/hooks/use-toast'
 import { useCollectionRealtime } from '@/hooks/use-sheet-realtime'
 import { REALTIME_RECORD_UPDATE, useSync } from '@/context/SyncContext'
+import { ChartErrorBoundary } from '@/components/ChartErrorBoundary'
 import type { NaAreaConfig, NaSheet } from '@/types/inSituAndNa'
 import { naConfigService, naSheetService } from '@/services/inSituAndNaService'
 import {
@@ -129,10 +129,9 @@ interface DashboardRow {
   origIdx: number
 }
 
-export function NaMonitoringDashboard() {
+export function NaMonitoringDashboard({ onOpenModule }: { onOpenModule?: () => void }) {
   const { user } = useAuth()
   const { toast } = useToast()
-  const navigate = useNavigate()
   const { isSyncing } = useSync()
 
   const isAdmin = user?.role === 'admin'
@@ -156,8 +155,8 @@ export function NaMonitoringDashboard() {
         naSheetService.listSheets(),
         naConfigService.listConfigs(),
       ])
-      setSheets(allSheets)
-      setConfigs(allConfigs)
+      setSheets(Array.isArray(allSheets) ? allSheets : [])
+      setConfigs(Array.isArray(allConfigs) ? allConfigs : [])
     } catch (err) {
       console.error('Erro ao carregar dados do Dashboard de NA:', err)
       toast({
@@ -513,8 +512,11 @@ export function NaMonitoringDashboard() {
           )}
           <Button
             variant="outline"
-            onClick={() => navigate('/na_monitoring')}
+            onClick={() =>
+              onOpenModule ? onOpenModule() : (window.location.hash = '#/na_monitoring')
+            }
             className="border-emerald-300 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 min-h-[42px] px-3"
+            aria-label="Ir para o módulo de coleta de Monitoramento de NA"
           >
             <Waves className="mr-2 h-4 w-4" />
             Ir para a coleta
@@ -745,23 +747,25 @@ export function NaMonitoringDashboard() {
             {profileData.length === 0 ? (
               <EmptyChart />
             ) : (
-              <ChartContainer config={PROFILE_CHART_CONFIG} className="h-64 w-full">
-                <BarChart data={profileData} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                  <XAxis dataKey="well" tickLine={false} axisLine={false} tickMargin={8} />
-                  <YAxis
-                    reversed
-                    domain={[0, (dataMax: number) => Math.max(1, Math.ceil(dataMax + 1))]}
-                    tickLine={false}
-                    axisLine={false}
-                    width={40}
-                  />
-                  <ChartTooltip content={<ChartTooltipContent />} />
-                  <ChartLegend content={<ChartLegendContent />} />
-                  <Bar dataKey="na" fill="var(--color-na)" radius={3} maxBarSize={26} />
-                  <Bar dataKey="no" fill="var(--color-no)" radius={3} maxBarSize={26} />
-                </BarChart>
-              </ChartContainer>
+              <ChartErrorBoundary label="Perfil de Profundidade">
+                <ChartContainer config={PROFILE_CHART_CONFIG} className="h-64 w-full">
+                  <BarChart data={profileData} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
+                    <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                    <XAxis dataKey="well" tickLine={false} axisLine={false} tickMargin={8} />
+                    <YAxis
+                      reversed
+                      domain={[0, (dataMax: number) => Math.max(1, Math.ceil(dataMax + 1))]}
+                      tickLine={false}
+                      axisLine={false}
+                      width={40}
+                    />
+                    <ChartTooltip content={<ChartTooltipContent />} />
+                    <ChartLegend content={<ChartLegendContent />} />
+                    <Bar dataKey="na" fill="var(--color-na)" radius={3} maxBarSize={26} />
+                    <Bar dataKey="no" fill="var(--color-no)" radius={3} maxBarSize={26} />
+                  </BarChart>
+                </ChartContainer>
+              </ChartErrorBoundary>
             )}
           </CardContent>
         </Card>
@@ -780,24 +784,26 @@ export function NaMonitoringDashboard() {
             {statusData.length === 0 ? (
               <EmptyChart />
             ) : (
-              <ChartContainer config={STATUS_CHART_CONFIG} className="mx-auto h-64 w-full">
-                <PieChart>
-                  <ChartTooltip content={<ChartTooltipContent />} />
-                  <Pie
-                    data={statusData}
-                    dataKey="value"
-                    nameKey="status"
-                    innerRadius={60}
-                    outerRadius={95}
-                    paddingAngle={2}
-                    strokeWidth={0}
-                  >
-                    {statusData.map((d) => (
-                      <Cell key={d.status} fill={STATUS_COLORS[d.status]} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ChartContainer>
+              <ChartErrorBoundary label="Status Operacional">
+                <ChartContainer config={STATUS_CHART_CONFIG} className="mx-auto h-64 w-full">
+                  <PieChart>
+                    <ChartTooltip content={<ChartTooltipContent />} />
+                    <Pie
+                      data={statusData}
+                      dataKey="value"
+                      nameKey="status"
+                      innerRadius={60}
+                      outerRadius={95}
+                      paddingAngle={2}
+                      strokeWidth={0}
+                    >
+                      {statusData.map((d) => (
+                        <Cell key={d.status} fill={STATUS_COLORS[d.status]} />
+                      ))}
+                    </Pie>
+                  </PieChart>
+                </ChartContainer>
+              </ChartErrorBoundary>
             )}
             <div className="mt-2 flex flex-wrap justify-center gap-2 text-[11px]">
               {statusData.map((d) => (
@@ -859,29 +865,31 @@ export function NaMonitoringDashboard() {
             {historyData.length === 0 ? (
               <EmptyChart />
             ) : (
-              <ChartContainer config={HISTORY_CHART_CONFIG} className="h-64 w-full">
-                <LineChart data={historyData} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                  <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} />
-                  <YAxis tickLine={false} axisLine={false} width={40} />
-                  <ChartTooltip content={<HistoryTooltip />} />
-                  <ChartLegend content={<ChartLegendContent />} />
-                  <Line
-                    type="monotone"
-                    dataKey="na"
-                    stroke="var(--color-na)"
-                    strokeWidth={2}
-                    dot={{ r: 3 }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="freePhase"
-                    stroke="var(--color-freePhase)"
-                    strokeWidth={2}
-                    dot={{ r: 3 }}
-                  />
-                </LineChart>
-              </ChartContainer>
+              <ChartErrorBoundary label="Evolução Histórica">
+                <ChartContainer config={HISTORY_CHART_CONFIG} className="h-64 w-full">
+                  <LineChart data={historyData} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
+                    <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                    <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} />
+                    <YAxis tickLine={false} axisLine={false} width={40} />
+                    <ChartTooltip content={<HistoryTooltip />} />
+                    <ChartLegend content={<ChartLegendContent />} />
+                    <Line
+                      type="monotone"
+                      dataKey="na"
+                      stroke="var(--color-na)"
+                      strokeWidth={2}
+                      dot={{ r: 3 }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="freePhase"
+                      stroke="var(--color-freePhase)"
+                      strokeWidth={2}
+                      dot={{ r: 3 }}
+                    />
+                  </LineChart>
+                </ChartContainer>
+              </ChartErrorBoundary>
             )}
           </CardContent>
         </Card>

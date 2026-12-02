@@ -131,7 +131,9 @@ export default function Index() {
       {page === 'na_monitoring' && (user?.role === 'admin' || user?.role === 'technician') && (
         <NaMonitoringPage query={query} onOpenDashboard={() => handleNavigate('na_dashboard')} />
       )}
-      {page === 'na_dashboard' && user?.role === 'admin' && <NaMonitoringDashboard />}
+      {page === 'na_dashboard' && user?.role === 'admin' && (
+        <NaMonitoringDashboard onOpenModule={() => handleNavigate('na_monitoring')} />
+      )}
       {page === 'users' && user?.role === 'admin' && <UsersPage />}
       {page === 'audit' && user?.role === 'admin' && <AuditPage />}
       {/* Fallback de navegação se o usuário tiver perfil que não se enquadre na rota */}

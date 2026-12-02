@@ -135,12 +135,13 @@ export const naConfigService = {
       const records = await pb.collection('na_area_configs').getFullList<NaAreaConfig>({
         sort: 'area_name',
       })
-      await offlineStorage.setCache(NA_CONFIGS_CACHE_KEY, records)
-      return records
+      const list = Array.isArray(records) ? records : []
+      await offlineStorage.setCache(NA_CONFIGS_CACHE_KEY, list)
+      return list
     } catch (err) {
       console.warn('Erro ao listar na_area_configs online, buscando do cache:', err)
       const cached = await offlineStorage.getCache<NaAreaConfig[]>(NA_CONFIGS_CACHE_KEY)
-      return cached || []
+      return Array.isArray(cached) ? cached : []
     }
   },
 
@@ -214,12 +215,13 @@ export const naSheetService = {
       const records = await pb.collection('na_sheets').getFullList<NaSheet>({
         sort: '-created',
       })
-      await offlineStorage.setCache(NA_SHEETS_CACHE_KEY, records)
-      return records
+      const list = Array.isArray(records) ? records : []
+      await offlineStorage.setCache(NA_SHEETS_CACHE_KEY, list)
+      return list
     } catch (err) {
       console.warn('Erro ao listar na_sheets online, buscando do cache:', err)
       const cached = await offlineStorage.getCache<NaSheet[]>(NA_SHEETS_CACHE_KEY)
-      return cached || []
+      return Array.isArray(cached) ? cached : []
     }
   },
 

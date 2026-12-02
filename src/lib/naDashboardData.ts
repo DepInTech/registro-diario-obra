@@ -158,8 +158,10 @@ export function buildAreaSeries(
   const seenWells = new Set<string>()
 
   for (const c of campaigns) {
+    if (!c || !Array.isArray(c.readings)) continue
     for (const r of c.readings) {
-      const well = (r.well_code || '').trim()
+      if (!r || typeof r !== 'object') continue
+      const well = String((r as NaWellReadingRow).well_code ?? '').trim()
       if (!well) continue
       seenWells.add(well)
       const na = parseNum(r.na_m)
@@ -182,26 +184,30 @@ export function buildAreaSeries(
   const previous = opts.compareWithPrevious ? campaigns[1] || null : null
 
   const prevNaByWell: Record<string, number> = {}
-  if (previous) {
+  if (previous && Array.isArray(previous.readings)) {
     for (const r of previous.readings) {
-      const well = (r.well_code || '').trim()
-      const na = parseNum(r.na_m)
+      if (!r || typeof r !== 'object') continue
+      const row = r as NaWellReadingRow
+      const well = String(row.well_code ?? '').trim()
+      const na = parseNum(row.na_m)
       if (well && na !== null && !(well in prevNaByWell)) prevNaByWell[well] = na
     }
   }
 
   const points: NaWellPoint[] = []
-  if (current) {
+  if (current && Array.isArray(current.readings)) {
     for (const r of current.readings) {
-      const well = (r.well_code || '').trim()
+      if (!r || typeof r !== 'object') continue
+      const row = r as NaWellReadingRow
+      const well = String(row.well_code ?? '').trim()
       if (!well) continue
-      const na = parseNum(r.na_m)
-      const no = parseNum(r.no_m)
+      const na = parseNum(row.na_m)
+      const no = parseNum(row.no_m)
       const freePhase = na !== null && no !== null ? na - no : null
       const naPrev = well in prevNaByWell ? prevNaByWell[well] : null
       const deltaNa = na !== null && naPrev !== null ? na - naPrev : null
       const inverted = na !== null && no !== null && no > na
-      const observation = [r.observation, current.notes].filter(Boolean).join(' — ')
+      const observation = [row.observation, current.notes].filter(Boolean).join(' — ')
       points.push({
         well,
         na,
@@ -222,7 +228,7 @@ export function buildAreaSeries(
   }
 
   // Poços cadastrados na configuração da área sem leitura na campanha atual → 'pendente'
-  for (const w of opts.configuredWells || []) {
+  for (const w of Array.isArray(opts.configuredWells) ? opts.configuredWells : []) {
     if (!points.some((p) => p.well === w)) {
       points.push({
         well: w,
