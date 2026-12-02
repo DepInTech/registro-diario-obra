@@ -336,7 +336,6 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
       archived: sheet.archived,
       // Fluxo de aprovação: carrega o estado da devolução para o formulário
       // (banner de motivo/campos e preservação ao salvar)
-      status: sheet.status || 'draft',
       review_notes: sheet.review_notes || '',
       returned_fields: sheet.returned_fields ?? null,
       submitted_at: sheet.submitted_at || '',
