@@ -34,7 +34,7 @@ export function sheetStatusLabel(status: SheetStatus | string | undefined): stri
  * - draft: editável.
  * - submitted/approved: bloqueado (aguardando decisão do Admin).
  * - returned: editável somente nos campos autorizados pelo Admin (returned_fields);
- *   lista vazia/ausente = todos os campos liberados (compatibilidade com registros antigos).
+ *   FAIL-CLOSED: lista vazia/ausente = NENHUM campo editável (só o reenvio é possível).
  */
 export function canEditSheetFields(
   isAdmin: boolean | undefined,
@@ -45,9 +45,8 @@ export function canEditSheetFields(
   const st = (status || 'draft') as SheetStatus
   if (st === 'draft') return true
   if (st === 'submitted' || st === 'approved') return false
-  // returned
-  const allowed = parseReturnedFields(returnedFields)
-  return allowed.length === 0 ? true : allowed.length > 0
+  // returned: fail-closed — a edição de campo é decidida por isFieldAllowedOnReturn
+  return false
 }
 
 /** Lista de campos liberados na devolução (null se todos). */
@@ -64,7 +63,6 @@ export function isFieldAllowedOnReturn(
 ): boolean {
   if ((status || 'draft') !== 'returned') return true
   const allowed = parseReturnedFields(returnedFields)
-  if (allowed.length === 0) return true
   return allowed.includes(field)
 }
 

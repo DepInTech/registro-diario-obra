@@ -2,7 +2,8 @@
 // Guard de aprovação para in_situ_sheets e na_sheets.
 // Espelha o guard de field_spreadsheets (returned_fields_guard.js):
 //  - técnico NÃO edita registro com status 'submitted' ou 'approved';
-//  - status 'returned': técnico edita SOMENTE os campos da lista returned_fields;
+//  - status 'returned': técnico edita SOMENTE os campos da lista returned_fields
+//    (FAIL-CLOSED: lista vazia/ausente = nenhum campo de dados editável — só reenvio);
 //  - returned_fields reenviado pelo técnico é DESCARTADO (e.record.set mantém o do Admin);
 //  - status do técnico só transiciona para 'submitted' (a partir de draft ou returned);
 //    'approved' e 'returned' são transições exclusivas do Admin;
@@ -98,6 +99,8 @@ onRecordUpdateRequest((e) => {
   }
 
   // 4) Em 'returned', restringe os campos de dados aos autorizados pelo Admin
+  // FAIL-CLOSED: com returned_fields vazio/ausente o conjunto permitido é vazio —
+  // nenhum campo de dados do técnico é aplicado (só o reenvio returned -> submitted).
   if (origStatus === 'returned') {
     let allowed = []
     try {
@@ -108,7 +111,11 @@ onRecordUpdateRequest((e) => {
     } catch (err) {
       allowed = []
     }
-    if (allowed && allowed.length > 0) {
+    if (!Array.isArray(allowed)) {
+      // JSON.parse pode devolver null/objeto — normaliza para lista vazia (fail-closed)
+      allowed = []
+    }
+    {
       const dataFields = [
         'project_name',
         'system_name',

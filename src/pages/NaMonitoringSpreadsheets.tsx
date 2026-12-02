@@ -19,6 +19,7 @@ import {
   AlertCircle,
   AlertTriangle,
   Loader2,
+  Lock,
 } from 'lucide-react'
 import { printNaSheet, chunkInto4Columns, get4ColumnRows } from '@/services/naSheetExport'
 import { Button } from '@/components/ui/button'
@@ -47,7 +48,6 @@ import { auditExport } from '@/services/epa'
 import {
   sheetStatusBadgeClass,
   sheetStatusLabel,
-  canEditSheetFields,
   isFieldAllowedOnReturn,
   parseReturnedFields,
 } from '@/lib/sheetApproval'
@@ -244,11 +244,6 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
     if (st === 'returned') return isReturnedField(fieldName)
     return true
   }
-  const canEditSheet = canEditSheetFields(
-    isAdmin,
-    sheetFormData.status,
-    sheetFormData.returned_fields,
-  )
 
   // Filtragem
   const filteredSheets = useMemo(() => {
@@ -467,13 +462,10 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
       isFieldAllowedOnReturn(fieldName, sheetFormData.returned_fields, 'returned'))
 
   const handleSaveSheet = async (newStatus?: 'draft' | 'submitted' | 'approved') => {
-    if (!canEditSheetFields(isAdmin, sheetFormData.status, sheetFormData.returned_fields)) {
+    if (!isAdmin && sheetFormData.status === 'submitted') {
       toast({
         title: 'Planilha bloqueada',
-        description:
-          sheetFormData.status === 'submitted'
-            ? 'Esta planilha foi enviada para aprovação e está aguardando o Administrador.'
-            : 'Esta planilha está bloqueada para edição.',
+        description: 'Esta planilha foi enviada para aprovação e está aguardando o Administrador.',
         variant: 'destructive',
       })
       return
@@ -857,7 +849,7 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
               </Button>
             )}
 
-            {canEditSheetFields(isAdmin, sheetFormData.status, sheetFormData.returned_fields) && (
+            {isAdmin && (
               <>
                 <Button
                   variant="outline"
@@ -868,7 +860,13 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                   <Save className="mr-1.5 h-3.5 w-3.5" />
                   {sheetFormData.status === 'returned' ? 'Salvar Correção' : 'Salvar Rascunho'}
                 </Button>
-
+              </>
+            )}
+            {/* Técnico: em 'returned' o reenvio continua possível ('Salvar Correção'
+                grava em 'returned' e o guard reverte campos fora da lista — fail-closed
+                também na UI); em draft o botão único envia. */}
+            {!isAdmin && (
+              <>
                 <Button
                   size="sm"
                   onClick={() => handleSaveSheet('submitted')}
@@ -908,7 +906,7 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
         </div>
 
         {/* Banner de devolução: motivo, campos liberados e quem devolveu — mesmo padrão do In-Situ */}
-        {sheetFormData.status === 'returned' && (
+        {sheetFormData.status === 'returned' && !isAdmin && (
           <div className="rounded-2xl border-2 border-amber-400 bg-amber-50/90 p-5 dark:border-amber-700 dark:bg-amber-950/40 shadow-sm space-y-3">
             <div className="flex items-start gap-3">
               <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-200/80 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
@@ -959,6 +957,27 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
             </div>
           </div>
         )}
+
+        {/* Devolvido com lista vazia: nenhum campo liberado — o registro só pode ser reenviado */}
+        {sheetFormData.status === 'returned' &&
+          !isAdmin &&
+          parseReturnedFields(sheetFormData.returned_fields).length === 0 && (
+            <div className="rounded-2xl border-2 border-amber-400 bg-amber-50/90 p-4 dark:border-amber-700 dark:bg-amber-950/40 flex items-start gap-3">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-200/80 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
+                <Lock className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <p className="font-bold text-amber-950 dark:text-amber-200 text-sm">
+                  Nenhum campo liberado para correção
+                </p>
+                <p className="text-xs text-amber-800/90 dark:text-amber-300/90">
+                  O Administrador devolveu este registro sem liberar campos: ele está somente
+                  leitura para você. Use "Reenviar para aprovação" quando quiser devolvê-lo à
+                  análise.
+                </p>
+              </div>
+            </div>
+          )}
 
         {/* Banner informativo quando enviado (técnico aguarda decisão) */}
         {sheetFormData.status === 'submitted' && !isAdmin && (
