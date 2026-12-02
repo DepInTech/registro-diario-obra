@@ -1,5 +1,30 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { Activity, Plus, Trash2, Save, ArrowLeft, Send, FileDown, Sparkles } from 'lucide-react'
+import {
+  Activity,
+  Plus,
+  Trash2,
+  Save,
+  ArrowLeft,
+  Send,
+  FileDown,
+  Sparkles,
+  CheckCircle2,
+  AlertCircle,
+  AlertTriangle,
+  X,
+  Loader2,
+} from 'lucide-react'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   printInSituSheet,
   buildDefaultNutrientRows,
@@ -25,10 +50,32 @@ import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
 import { applyShortDateMask, isValidBrDate } from '@/lib/dateMask'
 import { inSituService } from '@/services/inSituAndNaService'
+import {
+  sheetStatusBadgeClass,
+  sheetStatusLabel,
+  canEditSheetFields,
+  isFieldAllowedOnReturn,
+  parseReturnedFields,
+  applyOrpMask,
+  isValidOrpValue,
+  INVALID_ORP_MESSAGE,
+} from '@/lib/sheetApproval'
 import { useCollectionRealtime } from '@/hooks/use-sheet-realtime'
 import { REALTIME_RECORD_UPDATE } from '@/context/SyncContext'
 import { auditExport } from '@/services/epa'
 import type { InSituSheet, InSituNutrientRowData } from '@/types/inSituAndNa'
+
+/** Campos de dados do formulário In-Situ que o Admin pode liberar na devolução. */
+const IN_SITU_RETURN_OPTIONS = [
+  { id: 'project_name', label: 'PROJETO' },
+  { id: 'system_name', label: 'SISTEMA' },
+  { id: 'active_number', label: 'NÚMERO ATIVO' },
+  { id: 'rev', label: 'REV' },
+  { id: 'rev_date', label: 'Data da Revisão' },
+  { id: 'nutrient_rows', label: 'Medições (linhas/dias)' },
+  { id: 'responsible_name', label: 'Responsável' },
+  { id: 'notes', label: 'Observações' },
+] as const
 
 export function InSituPage({ query = '' }: { query?: string }) {
   const { user } = useAuth()
@@ -39,6 +86,10 @@ export function InSituPage({ query = '' }: { query?: string }) {
   const [isEditing, setIsEditing] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [reviewNotes, setReviewNotes] = useState('')
+  const [reviewReturnedFields, setReviewReturnedFields] = useState<string[]>([])
+  const [isSaving, setIsSaving] = useState(false)
 
   // Formulário ativo digitalizado conforme o modelo oficial IN SITU REV2
   const [formData, setFormData] = useState<Partial<InSituSheet>>({
@@ -207,7 +258,13 @@ export function InSituPage({ query = '' }: { query?: string }) {
         if (r.id !== rowId) return r
         return {
           ...r,
-          [field]: field === 'date' ? applyShortDateMask(value) : value,
+          // ORP preserva o sinal negativo via máscara própria (nunca Math.abs)
+          [field]:
+            field === 'date'
+              ? applyShortDateMask(value)
+              : field === 'orp'
+                ? applyOrpMask(value)
+                : value,
         }
       })
 
@@ -219,6 +276,18 @@ export function InSituPage({ query = '' }: { query?: string }) {
   }
 
   const handleSave = async (newStatus?: 'draft' | 'submitted' | 'approved') => {
+    if (!canEditSheetFields(isAdmin, formData.status, formData.returned_fields)) {
+      toast({
+        title: 'Planilha bloqueada',
+        description:
+          formData.status === 'submitted'
+            ? 'Esta planilha foi enviada para aprovação e está aguardando o Administrador.'
+            : 'Esta planilha está bloqueada para edição.',
+        variant: 'destructive',
+      })
+      return
+    }
+
     if (!formData.project_name?.trim()) {
       toast({
         title: 'Campo obrigatório',
@@ -249,9 +318,19 @@ export function InSituPage({ query = '' }: { query?: string }) {
         })
         return
       }
+      // ORP: aceita negativos, decimais e zero — nunca normaliza o sinal
+      if (!isValidOrpValue(row.orp)) {
+        toast({
+          title: 'Valor de ORP inválido',
+          description: `Linha "${row.type}": ${INVALID_ORP_MESSAGE}`,
+          variant: 'destructive',
+        })
+        return
+      }
     }
 
     try {
+      setIsSaving(true)
       const payload: Partial<InSituSheet> = {
         ...formData,
         date: formData.rev_date || '', // mantém sincronizado para compatibilidade
@@ -260,6 +339,13 @@ export function InSituPage({ query = '' }: { query?: string }) {
         nutrient_rows: currentRows,
         id: selectedSheet?.id,
         status: newStatus || formData.status || 'draft',
+        // Fluxo de aprovação: essas colunas só são alteradas aqui quando o Admin
+        // aprova/devolve; o guard do servidor descarta tentativa do técnico.
+        review_notes: reviewNotes || formData.review_notes || '',
+        returned_fields:
+          formData.status === 'returned' && newStatus === 'submitted'
+            ? formData.returned_fields // reenvio preserva a lista do Admin (guard mantém)
+            : (formData.returned_fields ?? null),
       }
 
       const saved = await inSituService.saveSheet(payload)
@@ -283,8 +369,67 @@ export function InSituPage({ query = '' }: { query?: string }) {
         description: 'Não foi possível salvar a planilha In-Situ.',
         variant: 'destructive',
       })
+    } finally {
+      setIsSaving(false)
     }
   }
+
+  // Admin: aprovar ou devolver com motivo e campos autorizados
+  const handleAdminStatusChange = async (nextStatus: 'approved' | 'returned') => {
+    if (!isAdmin || !selectedSheet?.id) return
+    if (nextStatus === 'returned' && !reviewNotes.trim()) {
+      toast({
+        title: 'Motivo obrigatório',
+        description: 'Descreva o motivo da devolução antes de confirmar.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    try {
+      setIsSaving(true)
+      const nowIso = new Date().toISOString()
+      const payload: Partial<InSituSheet> = {
+        ...formData,
+        status: nextStatus,
+        review_notes: nextStatus === 'returned' ? reviewNotes : '',
+        returned_fields: nextStatus === 'returned' ? reviewReturnedFields : null,
+        approved_at: nextStatus === 'approved' ? nowIso : formData.approved_at,
+        returned_at: nextStatus === 'returned' ? nowIso : formData.returned_at,
+        returned_by: nextStatus === 'returned' ? user?.id : undefined,
+        returned_by_name: nextStatus === 'returned' ? user?.name || 'Administrador' : undefined,
+      }
+      const saved = await inSituService.saveSheet(payload)
+      setSelectedSheet(saved)
+      setFormData({ ...saved, nutrient_rows: saved.nutrient_rows || [] })
+      setReviewOpen(false)
+      setReviewNotes('')
+      setReviewReturnedFields([])
+      toast({
+        title: nextStatus === 'approved' ? 'Planilha aprovada!' : 'Planilha devolvida',
+        description:
+          nextStatus === 'approved'
+            ? 'O técnico será notificado da aprovação.'
+            : 'O técnico será notificado com o motivo e os campos liberados.',
+      })
+      loadSheets()
+    } catch (err) {
+      console.error('Erro ao atualizar status:', err)
+      toast({
+        title: 'Erro ao atualizar status',
+        description: 'Não foi possível aprovar/devolver a planilha.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  // Devolução corrente: campo simples liberado pelo Admin? (Admin edita tudo)
+  const isReturnedField = (fieldName: string) =>
+    isAdmin ||
+    (formData.status === 'returned' &&
+      isFieldAllowedOnReturn(fieldName, formData.returned_fields, 'returned'))
 
   const handleDelete = async (id: string) => {
     try {
@@ -545,26 +690,126 @@ export function InSituPage({ query = '' }: { query?: string }) {
             </Button>
           )}
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => handleSave('draft')}
-            className="text-xs border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 min-h-[36px]"
-          >
-            <Save className="mr-1.5 h-3.5 w-3.5" />
-            Salvar Rascunho
-          </Button>
+          {/* Edição/salvamento só quando o fluxo de aprovação permite (Admin sempre;
+              técnico: draft ou reenvio após devolução) */}
+          {canEditSheetFields(isAdmin, formData.status, formData.returned_fields) && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleSave('draft')}
+                className="text-xs border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 min-h-[36px]"
+              >
+                <Save className="mr-1.5 h-3.5 w-3.5" />
+                {formData.status === 'returned' ? 'Salvar Correção' : 'Salvar Rascunho'}
+              </Button>
 
-          <Button
-            size="sm"
-            onClick={() => handleSave('submitted')}
-            className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs min-h-[36px] shadow-sm font-semibold"
-          >
-            <Send className="mr-1.5 h-3.5 w-3.5" />
-            Salvar e Enviar
-          </Button>
+              <Button
+                size="sm"
+                onClick={() => handleSave('submitted')}
+                className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs min-h-[36px] shadow-sm font-semibold"
+              >
+                <Send className="mr-1.5 h-3.5 w-3.5" />
+                {formData.status === 'returned' ? 'Reenviar para aprovação' : 'Salvar e Enviar'}
+              </Button>
+            </>
+          )}
+
+          {/* Admin: aprovar ou devolver quando pendente */}
+          {isAdmin && formData.status === 'submitted' && (
+            <>
+              <Button
+                size="sm"
+                onClick={() => handleAdminStatusChange('approved')}
+                className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs min-h-[36px] shadow-sm font-semibold"
+              >
+                <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                Aprovar Planilha
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setReviewOpen(true)}
+                className="text-xs border-amber-400 text-amber-900 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 min-h-[36px] font-semibold"
+              >
+                <AlertCircle className="mr-1.5 h-3.5 w-3.5" />
+                Devolver
+              </Button>
+            </>
+          )}
         </div>
       </div>
+
+      {/* Banner de devolução: motivo, campos liberados e quem devolveu — igual ao padrão
+          da Planilha de Campo. O guard do servidor bloqueia os demais campos. */}
+      {formData.status === 'returned' && (
+        <div className="rounded-2xl border-2 border-amber-400 bg-amber-50/90 p-5 dark:border-amber-700 dark:bg-amber-950/40 shadow-sm space-y-3">
+          <div className="flex items-start gap-3">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-200/80 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <div className="flex-1">
+              <h3 className="font-bold text-amber-950 dark:text-amber-200 text-sm">
+                ⚠️ Correção solicitada pelo Administrador
+              </h3>
+              <p className="text-xs font-medium text-amber-900 dark:text-amber-300 mt-1.5 leading-relaxed bg-white/70 dark:bg-slate-900/60 p-3 rounded-lg border border-amber-200/80 dark:border-amber-900/60">
+                {formData.review_notes ||
+                  'Por favor, revise os campos indicados e reenvie para aprovação.'}
+              </p>
+              {parseReturnedFields(formData.returned_fields).length > 0 && (
+                <div className="mt-2">
+                  <span className="text-[11px] font-semibold text-amber-900 dark:text-amber-300 block mb-1">
+                    Campos solicitados para correção:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {parseReturnedFields(formData.returned_fields).map((f) => {
+                      const opt = IN_SITU_RETURN_OPTIONS.find((o) => o.id === f)
+                      return (
+                        <span
+                          key={f}
+                          className="inline-flex items-center rounded-md bg-amber-200/80 dark:bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-100"
+                        >
+                          🟨 {opt?.label || f}
+                        </span>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+              {(formData.returned_by_name || formData.returned_at) && (
+                <p className="text-[11px] text-amber-800/90 dark:text-amber-400 mt-2">
+                  {formData.returned_by_name && (
+                    <>
+                      Devolvido por: <b>{formData.returned_by_name}</b>
+                    </>
+                  )}
+                  {formData.returned_by_name && formData.returned_at && ' · '}
+                  {formData.returned_at && (
+                    <>em {new Date(formData.returned_at).toLocaleString('pt-BR')}</>
+                  )}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Banner informativo quando enviado (técnico aguarda decisão) */}
+      {formData.status === 'submitted' && !isAdmin && (
+        <div className="rounded-2xl border-2 border-blue-300 bg-blue-50/90 p-4 dark:border-blue-800 dark:bg-blue-950/40 flex items-start gap-3">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-200/80 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">
+            <Send className="h-4.5 w-4.5" />
+          </div>
+          <div>
+            <p className="font-bold text-blue-950 dark:text-blue-200 text-sm">
+              Planilha enviada para aprovação
+            </p>
+            <p className="text-xs text-blue-800/90 dark:text-blue-300/90">
+              Aguardando decisão do Administrador. Os campos estão bloqueados até a resposta.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* DOCUMENTO DIGITAL IN-SITU (Versão digital da planilha física original) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg p-3 sm:p-5 shadow-sm">
@@ -594,6 +839,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
                   type="text"
                   value={formData.rev ?? ''}
                   onChange={(e) => setFormData((p) => ({ ...p, rev: e.target.value }))}
+                  readOnly={!isReturnedField('rev')}
                   placeholder="XX"
                   title="Número da Revisão (ex: 02)"
                   className="w-9 h-5 text-center font-bold font-mono bg-white/90 dark:bg-slate-900/90 border border-lime-400 dark:border-lime-700 rounded px-0.5 text-[#557924] dark:text-lime-300 focus:outline-none focus:ring-1 focus:ring-lime-500"
@@ -608,6 +854,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
                       rev_date: applyShortDateMask(e.target.value),
                     }))
                   }
+                  readOnly={!isReturnedField('rev_date')}
                   placeholder="DD/MM/AA"
                   maxLength={8}
                   title="Data da Revisão no formato DD/MM/AA com barras automáticas (ex: 15/07/26)"
@@ -633,6 +880,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
               type="text"
               value={formData.project_name || ''}
               onChange={(e) => setFormData((p) => ({ ...p, project_name: e.target.value }))}
+              readOnly={!isReturnedField('project_name')}
               placeholder="21-0229"
               className="w-full font-bold text-slate-900 dark:text-slate-100 bg-transparent border-0 p-0 focus:outline-none focus:ring-0 text-xs"
             />
@@ -646,6 +894,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
               type="text"
               value={formData.system_name || ''}
               onChange={(e) => setFormData((p) => ({ ...p, system_name: e.target.value }))}
+              readOnly={!isReturnedField('system_name')}
               placeholder="Digite o sistema..."
               className="w-full font-medium text-slate-900 dark:text-slate-100 bg-transparent border-0 p-0 focus:outline-none focus:ring-0 text-xs"
             />
@@ -659,6 +908,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
               type="text"
               value={formData.active_number || ''}
               onChange={(e) => setFormData((p) => ({ ...p, active_number: e.target.value }))}
+              readOnly={!isReturnedField('active_number')}
               placeholder="Ex.: AT-01"
               className="w-full font-mono font-medium text-slate-900 dark:text-slate-100 bg-transparent border-0 p-0 focus:outline-none focus:ring-0 text-xs"
             />
@@ -671,7 +921,11 @@ export function InSituPage({ query = '' }: { query?: string }) {
             <Button
               type="button"
               onClick={handleAddDayRecord}
-              className="bg-sky-700 hover:bg-sky-800 text-white text-xs h-9 px-3.5 shadow-sm font-semibold"
+              disabled={
+                !canEditSheetFields(isAdmin, formData.status, formData.returned_fields) ||
+                !isReturnedField('nutrient_rows')
+              }
+              className="bg-sky-700 hover:bg-sky-800 text-white text-xs h-9 px-3.5 shadow-sm font-semibold disabled:opacity-50"
               title="Adiciona um novo conjunto completo diário: ENTRADA + SAÍDA + T. NUTRIENTES"
             >
               <Plus className="mr-1.5 h-4 w-4" />＋ Adicionar Registro / Dia
@@ -784,6 +1038,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
                         type="text"
                         value={row.date || ''}
                         onChange={(e) => handleUpdateRowCell(row.id, 'date', e.target.value)}
+                        readOnly={!isReturnedField('nutrient_rows')}
                         placeholder="DD/MM/AA"
                         maxLength={8}
                         className={cn(
@@ -800,6 +1055,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
                         type="time"
                         value={row.time || ''}
                         onChange={(e) => handleUpdateRowCell(row.id, 'time', e.target.value)}
+                        readOnly={!isReturnedField('nutrient_rows')}
                         className="w-full h-7 px-0.5 text-center font-mono text-xs bg-white dark:bg-transparent rounded-xs border border-slate-300 dark:border-transparent focus:outline-none focus:ring-1 focus:ring-sky-500"
                       />
                     </td>
@@ -811,6 +1067,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
                         inputMode="decimal"
                         value={row.ph || ''}
                         onChange={(e) => handleUpdateRowCell(row.id, 'ph', e.target.value)}
+                        readOnly={!isReturnedField('nutrient_rows')}
                         className="w-full h-7 px-1 text-center font-mono text-xs bg-white dark:bg-transparent rounded-xs border border-slate-300 dark:border-transparent focus:outline-none focus:ring-1 focus:ring-sky-500"
                       />
                     </td>
@@ -825,6 +1082,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
                           onChange={(e) =>
                             handleUpdateRowCell(row.id, 'conductivity', e.target.value)
                           }
+                          readOnly={!isReturnedField('nutrient_rows')}
                           placeholder=""
                           className="w-full h-7 px-1 text-center font-mono text-xs bg-white dark:bg-transparent rounded-xs border border-slate-300 dark:border-transparent focus:outline-none focus:ring-1 focus:ring-sky-500"
                         />
@@ -834,6 +1092,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
                           onChange={(e) =>
                             handleUpdateRowCell(row.id, 'conductivity_unit', e.target.value)
                           }
+                          readOnly={!isReturnedField('nutrient_rows')}
                           placeholder="unid"
                           title="Anote a unidade indicada no visor (ex: µS/cm, mS/cm)"
                           className="w-12 h-6 text-[9px] font-mono text-center text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
@@ -848,6 +1107,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
                         inputMode="decimal"
                         value={row.od_mg_l || ''}
                         onChange={(e) => handleUpdateRowCell(row.id, 'od_mg_l', e.target.value)}
+                        readOnly={!isReturnedField('nutrient_rows')}
                         placeholder=""
                         title="OD SEMPRE DEVE SER MEDIDO EM MG/L NUNCA EM %"
                         className="w-full h-7 px-1 text-center font-mono font-semibold text-xs bg-white dark:bg-transparent rounded-xs border border-slate-300 dark:border-transparent focus:outline-none focus:ring-1 focus:ring-sky-500"
@@ -863,20 +1123,29 @@ export function InSituPage({ query = '' }: { query?: string }) {
                         onChange={(e) =>
                           handleUpdateRowCell(row.id, 'temperature_c', e.target.value)
                         }
+                        readOnly={!isReturnedField('nutrient_rows')}
                         placeholder=""
                         className="w-full h-7 px-1 text-center font-mono text-xs bg-white dark:bg-transparent rounded-xs border border-slate-300 dark:border-transparent focus:outline-none focus:ring-1 focus:ring-sky-500"
                       />
                     </td>
 
-                    {/* ORP */}
+                    {/* ORP: aceita negativos (-150, -85,5), zero e positivos — sinal sempre preservado */}
                     <td className="p-1">
                       <input
                         type="text"
-                        inputMode="decimal"
-                        value={row.orp || ''}
+                        inputMode="text"
+                        value={row.orp ?? ''}
                         onChange={(e) => handleUpdateRowCell(row.id, 'orp', e.target.value)}
-                        placeholder=""
-                        className="w-full h-7 px-1 text-center font-mono text-xs bg-white dark:bg-transparent rounded-xs border border-slate-300 dark:border-transparent focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        placeholder="Ex: -150"
+                        title="ORP em mV. Aceita valores negativos (ex: -150, -85,5), zero e positivos."
+                        readOnly={!isReturnedField('nutrient_rows')}
+                        className={cn(
+                          'w-full h-7 px-1 text-center font-mono text-xs bg-white dark:bg-transparent rounded-xs border border-slate-300 dark:border-transparent focus:outline-none focus:ring-1 focus:ring-sky-500',
+                          !isReturnedField('nutrient_rows') && 'cursor-not-allowed select-none',
+                          row.orp &&
+                            !isValidOrpValue(row.orp) &&
+                            'bg-rose-50 text-rose-700 font-semibold border-rose-300',
+                        )}
                       />
                     </td>
 
@@ -887,6 +1156,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
                         onChange={(e) =>
                           handleUpdateRowCell(row.id, 'turbidity', e.target.value as any)
                         }
+                        disabled={!isReturnedField('nutrient_rows')}
                         className="w-full h-7 px-1 text-center text-xs bg-white dark:bg-slate-950 rounded-xs border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-sky-500"
                       >
                         <option value="">—</option>
@@ -901,6 +1171,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
                         type="text"
                         value={row.weather || ''}
                         onChange={(e) => handleUpdateRowCell(row.id, 'weather', e.target.value)}
+                        readOnly={!isReturnedField('nutrient_rows')}
                         placeholder=""
                         className="w-full h-7 px-1 text-center text-xs bg-white dark:bg-transparent rounded-xs border border-slate-300 dark:border-transparent focus:outline-none focus:ring-1 focus:ring-sky-500"
                       />
@@ -912,6 +1183,7 @@ export function InSituPage({ query = '' }: { query?: string }) {
                         type="text"
                         value={row.responsible || ''}
                         onChange={(e) => handleUpdateRowCell(row.id, 'responsible', e.target.value)}
+                        readOnly={!isReturnedField('nutrient_rows')}
                         placeholder=""
                         className="w-full h-7 px-1 text-center text-xs bg-white dark:bg-transparent rounded-xs border border-slate-300 dark:border-transparent focus:outline-none focus:ring-1 focus:ring-sky-500"
                       />
@@ -935,6 +1207,82 @@ export function InSituPage({ query = '' }: { query?: string }) {
           </div>
         </div>
       </div>
+
+      {/* Painel do Admin: devolver com motivo e campos autorizados à correção */}
+      <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <AlertCircle className="h-4.5 w-4.5 text-amber-600" />
+              Devolver planilha In-Situ para correção
+            </DialogTitle>
+            <DialogDescription>
+              Informe o motivo e marque os campos que o técnico poderá corrigir. Ele será
+              notificado.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="in-situ-review-notes">Motivo da devolução</Label>
+              <Textarea
+                id="in-situ-review-notes"
+                value={reviewNotes}
+                onChange={(e) => setReviewNotes(e.target.value)}
+                placeholder="Ex: valor de ORP inconsistente com o medidor; conferir data do dia 15/07."
+                rows={3}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Campos autorizados para correção</Label>
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+                {IN_SITU_RETURN_OPTIONS.map((opt) => (
+                  <label
+                    key={opt.id}
+                    htmlFor={`in-situ-return-${opt.id}`}
+                    className="flex items-center gap-2.5 px-3 py-2 text-sm cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900"
+                  >
+                    <Checkbox
+                      id={`in-situ-return-${opt.id}`}
+                      checked={reviewReturnedFields.includes(opt.id)}
+                      onCheckedChange={(checked) =>
+                        setReviewReturnedFields((prev) =>
+                          checked ? [...prev, opt.id] : prev.filter((f) => f !== opt.id),
+                        )
+                      }
+                    />
+                    <span className="text-slate-800 dark:text-slate-200">{opt.label}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Só os campos marcados ficarão editáveis para o técnico. Nenhum campo marcado =
+                somente leitura total (correção pelo Admin).
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" size="sm" onClick={() => setReviewOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => handleAdminStatusChange('returned')}
+              disabled={isSaving}
+              className="bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+            >
+              {isSaving ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="mr-1.5 h-3.5 w-3.5" />
+              )}
+              Confirmar devolução
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Confirmação de exclusão */}
       <AlertDialog open={Boolean(deleteConfirmId)} onOpenChange={() => setDeleteConfirmId(null)}>

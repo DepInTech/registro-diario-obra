@@ -40,6 +40,24 @@ import { naConfigService, naSheetService } from '@/services/inSituAndNaService'
 import { useCollectionRealtime } from '@/hooks/use-sheet-realtime'
 import { REALTIME_RECORD_UPDATE } from '@/context/SyncContext'
 import { auditExport } from '@/services/epa'
+import {
+  sheetStatusBadgeClass,
+  sheetStatusLabel,
+  canEditSheetFields,
+  isFieldAllowedOnReturn,
+  parseReturnedFields,
+} from '@/lib/sheetApproval'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Textarea } from '@/components/ui/textarea'
 import type { NaAreaConfig, NaSheet, NaWellReadingRow } from '@/types/inSituAndNa'
 
 const FIXED_WEATHER_CHOICES = ['Ensolarado', 'Chuvoso', 'Instável']
@@ -87,6 +105,12 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
     type: 'sheet' | 'config'
     id: string
   } | null>(null)
+
+  // Fluxo de aprovação (idêntico ao In-Situ e à Planilha de Campo)
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [reviewNotes, setReviewNotes] = useState('')
+  const [reviewReturnedFields, setReviewReturnedFields] = useState<string[]>([])
+  const [isSavingSheet, setIsSavingSheet] = useState(false)
 
   const loadAll = async () => {
     setIsLoading(true)
@@ -387,7 +411,25 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
     })
   }
 
+  /** Devolução corrente: campo liberado pelo Admin? (Admin edita tudo) */
+  const isReturnedField = (fieldName: string) =>
+    isAdmin ||
+    (sheetFormData.status === 'returned' &&
+      isFieldAllowedOnReturn(fieldName, sheetFormData.returned_fields, 'returned'))
+
   const handleSaveSheet = async (newStatus?: 'draft' | 'submitted' | 'approved') => {
+    if (!canEditSheetFields(isAdmin, sheetFormData.status, sheetFormData.returned_fields)) {
+      toast({
+        title: 'Planilha bloqueada',
+        description:
+          sheetFormData.status === 'submitted'
+            ? 'Esta planilha foi enviada para aprovação e está aguardando o Administrador.'
+            : 'Esta planilha está bloqueada para edição.',
+        variant: 'destructive',
+      })
+      return
+    }
+
     if (!sheetFormData.area_name) {
       toast({
         title: 'Área obrigatória',
@@ -411,15 +453,17 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
         ...sheetFormData,
         id: selectedSheet?.id,
         status: newStatus || sheetFormData.status || 'draft',
+        // Fluxo de aprovação: no reenvio, o guard do servidor mantém a lista do Admin
+        returned_fields: sheetFormData.returned_fields ?? null,
       }
       const saved = await naSheetService.saveSheet(payload)
       setSelectedSheet(saved)
-      setSheetFormData(saved)
+      setSheetFormData({ ...saved, readings: saved.readings || [] })
       toast({
         title: 'Planilha de NA salva!',
         description:
           newStatus === 'submitted'
-            ? 'Planilha enviada com sucesso.'
+            ? 'Planilha enviada para aprovação.'
             : 'As leituras de NA/NO foram registradas.',
       })
       loadAll()
@@ -430,6 +474,58 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
         description: 'Não foi possível salvar a planilha de NA.',
         variant: 'destructive',
       })
+    }
+  }
+
+  // Admin: aprovar ou devolver com motivo e campos autorizados
+  const handleAdminStatusChange = async (nextStatus: 'approved' | 'returned') => {
+    if (!isAdmin || !selectedSheet?.id) return
+    if (nextStatus === 'returned' && !reviewNotes.trim()) {
+      toast({
+        title: 'Motivo obrigatório',
+        description: 'Descreva o motivo da devolução antes de confirmar.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    try {
+      setIsSavingSheet(true)
+      const nowIso = new Date().toISOString()
+      const payload: Partial<NaSheet> = {
+        ...sheetFormData,
+        id: selectedSheet.id,
+        status: nextStatus,
+        review_notes: nextStatus === 'returned' ? reviewNotes : '',
+        returned_fields: nextStatus === 'returned' ? reviewReturnedFields : null,
+        approved_at: nextStatus === 'approved' ? nowIso : sheetFormData.approved_at,
+        returned_at: nextStatus === 'returned' ? nowIso : sheetFormData.returned_at,
+        returned_by: nextStatus === 'returned' ? user?.id : undefined,
+        returned_by_name: nextStatus === 'returned' ? user?.name || 'Administrador' : undefined,
+      }
+      const saved = await naSheetService.saveSheet(payload)
+      setSelectedSheet(saved)
+      setSheetFormData({ ...saved, readings: saved.readings || [] })
+      setReviewOpen(false)
+      setReviewNotes('')
+      setReviewReturnedFields([])
+      toast({
+        title: nextStatus === 'approved' ? 'Planilha aprovada!' : 'Planilha devolvida',
+        description:
+          nextStatus === 'approved'
+            ? 'O técnico será notificado da aprovação.'
+            : 'O técnico será notificado com o motivo e os campos liberados.',
+      })
+      loadAll()
+    } catch (err) {
+      console.error('Erro ao atualizar status:', err)
+      toast({
+        title: 'Erro ao atualizar status',
+        description: 'Não foi possível aprovar/devolver a planilha de NA.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsSavingSheet(false)
     }
   }
 

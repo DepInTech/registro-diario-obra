@@ -17,6 +17,16 @@ const RDO_EVENT_LABELS = {
   returned: 'RDO devolvido para correção',
 }
 
+const IN_SITU_EVENT_LABELS = {
+  submitted: 'Planilha In-Situ enviada para aprovação',
+  returned: 'Planilha In-Situ devolvida para correção',
+}
+
+const NA_EVENT_LABELS = {
+  submitted: 'Planilha de Monitoramento de NA enviada para aprovação',
+  returned: 'Planilha de Monitoramento de NA devolvida para correção',
+}
+
 const adminRecipientIds = () => {
   const recipients = []
   try {
@@ -78,9 +88,33 @@ const sheetLabel = (rec, isRdo) => {
   }
 }
 
+const sheetLabelFor = (rec, entity) => {
+  try {
+    if (entity === 'in_situ_sheets') {
+      const proj = rec.getString('project_name') || '21-0229'
+      const sys = rec.getString('system_name')
+      return `Planilha In-Situ · ${proj}` + (sys ? ` · ${sys}` : '')
+    }
+    if (entity === 'na_sheets') {
+      const area = rec.getString('area_name') || rec.id
+      const dt = rec.getString('date') ? rec.getString('date').slice(0, 10) : ''
+      return `Planilha de NA · ${area}` + (dt ? ` · ${dt}` : '')
+    }
+  } catch (_) {}
+  return null
+}
+
 const notifyEvent = (rec, entity, prevStatus, nextStatus, actorId) => {
   const isRdo = entity === 'reports_rdo'
-  const labels = isRdo ? RDO_EVENT_LABELS : EVENT_LABELS
+  const insitu = entity === 'in_situ_sheets'
+  const nasheet = entity === 'na_sheets'
+  const labels = isRdo
+    ? RDO_EVENT_LABELS
+    : insitu
+      ? IN_SITU_EVENT_LABELS
+      : nasheet
+        ? NA_EVENT_LABELS
+        : EVENT_LABELS
   const event =
     nextStatus === 'submitted' ? 'submitted' : nextStatus === 'returned' ? 'returned' : ''
   if (!event) return
@@ -89,11 +123,24 @@ const notifyEvent = (rec, entity, prevStatus, nextStatus, actorId) => {
     // transições inesperadas (ex.: approved → returned) ainda notificam, não bloqueia
   }
 
-  const label = sheetLabel(rec, isRdo)
+  const fallbackLabel = (() => {
+    const custom = sheetLabelFor(rec, entity)
+    if (custom) return custom
+    return sheetLabel(rec, isRdo)
+  })()
+  const label = fallbackLabel
   const logCollection = $app.findCollectionByNameOrId('notifications')
   if (!logCollection) return
 
-  const title = labels[event] || (isRdo ? 'Atualização de RDO' : 'Atualização de Planilha')
+  const title =
+    labels[event] ||
+    (isRdo
+      ? 'Atualização de RDO'
+      : insitu
+        ? 'Atualização de Planilha In-Situ'
+        : nasheet
+          ? 'Atualização de Planilha de NA'
+          : 'Atualização de Planilha')
   const body =
     event === 'returned'
       ? `${label} · Devolvida para correção. Verifique a justificativa do Administrador.`
@@ -184,5 +231,61 @@ onRecordAfterUpdateSuccess((e) => {
   }
   e.next()
 }, 'reports_rdo')
+
+// ---- in_situ_sheets: CREATE e UPDATE (mesmo ciclo de aprovação/devolução) ----
+onRecordAfterCreateSuccess((e) => {
+  try {
+    const status = e.record.getString('status')
+    if (status === 'submitted') {
+      const actorId = e.auth && e.auth.id ? e.auth.id : ''
+      notifyEvent(e.record, 'in_situ_sheets', '', status, actorId)
+    }
+  } catch (err) {
+    console.warn('notify_users (create in_situ):', err)
+  }
+  e.next()
+}, 'in_situ_sheets')
+
+onRecordAfterUpdateSuccess((e) => {
+  try {
+    const prevStatus = e.record.original().getString('status')
+    const nextStatus = e.record.getString('status')
+    if (prevStatus !== nextStatus) {
+      const actorId = e.auth && e.auth.id ? e.auth.id : ''
+      notifyEvent(e.record, 'in_situ_sheets', prevStatus, nextStatus, actorId)
+    }
+  } catch (err) {
+    console.warn('notify_users (update in_situ):', err)
+  }
+  e.next()
+}, 'in_situ_sheets')
+
+// ---- na_sheets: CREATE e UPDATE (mesmo ciclo de aprovação/devolução) ----
+onRecordAfterCreateSuccess((e) => {
+  try {
+    const status = e.record.getString('status')
+    if (status === 'submitted') {
+      const actorId = e.auth && e.auth.id ? e.auth.id : ''
+      notifyEvent(e.record, 'na_sheets', '', status, actorId)
+    }
+  } catch (err) {
+    console.warn('notify_users (create na):', err)
+  }
+  e.next()
+}, 'na_sheets')
+
+onRecordAfterUpdateSuccess((e) => {
+  try {
+    const prevStatus = e.record.original().getString('status')
+    const nextStatus = e.record.getString('status')
+    if (prevStatus !== nextStatus) {
+      const actorId = e.auth && e.auth.id ? e.auth.id : ''
+      notifyEvent(e.record, 'na_sheets', prevStatus, nextStatus, actorId)
+    }
+  } catch (err) {
+    console.warn('notify_users (update na):', err)
+  }
+  e.next()
+}, 'na_sheets')
 
 console.log('[notify_users] hook de notificações para admins/técnicos carregado')

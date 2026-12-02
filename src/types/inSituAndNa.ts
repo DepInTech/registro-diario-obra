@@ -62,6 +62,14 @@ export interface InSituSheet {
   // Seção de Medições/Nutrientes em Linhas (conjuntos dinâmicos de ENTRADA / SAÍDA / T. NUTRIENTES)
   nutrient_rows?: InSituNutrientRowData[]
   status: 'draft' | 'submitted' | 'approved' | 'returned'
+  // Fluxo de aprovação/devolução (mesmo ciclo da Planilha de Campo)
+  returned_fields?: string[] | string | null
+  review_notes?: string
+  submitted_at?: string
+  approved_at?: string
+  returned_at?: string
+  returned_by?: string
+  returned_by_name?: string
   responsible_name?: string
   notes?: string
   client_token?: string
@@ -105,6 +113,14 @@ export interface NaSheet {
   readings: NaWellReadingRow[] // Linhas de poços correspondentes à área
   status: 'draft' | 'submitted' | 'approved' | 'returned'
   notes?: string // Observações (campo amplo de rodapé)
+  // Fluxo de aprovação/devolução (mesmo ciclo da Planilha de Campo)
+  returned_fields?: string[] | string | null
+  review_notes?: string
+  submitted_at?: string
+  approved_at?: string
+  returned_at?: string
+  returned_by?: string
+  returned_by_name?: string
   client_token?: string
   archived?: boolean
   created?: string

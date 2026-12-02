@@ -46,6 +46,21 @@ export const inSituService = {
       status: sheet.status || 'draft',
       responsible_name: sheet.responsible_name || '',
       notes: sheet.notes || '',
+      // Fluxo de aprovação/devolução (mesmo ciclo da Planilha de Campo).
+      // O guard do servidor (in_situ_na_approval_guard.js) descarta tentativa do
+      // técnico de alterar essas colunas — o Admin é quem as define.
+      returned_fields:
+        sheet.returned_fields === undefined || sheet.returned_fields === null
+          ? null
+          : Array.isArray(sheet.returned_fields)
+            ? JSON.stringify(sheet.returned_fields)
+            : String(sheet.returned_fields),
+      review_notes: sheet.review_notes || '',
+      submitted_at: sheet.submitted_at || '',
+      approved_at: sheet.approved_at || '',
+      returned_at: sheet.returned_at || '',
+      returned_by: sheet.returned_by || '',
+      returned_by_name: sheet.returned_by_name || '',
       client_token:
         sheet.client_token || `insitu_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       archived: sheet.archived ?? false,
@@ -228,6 +243,21 @@ export const naSheetService = {
       readings: sheet.readings || [],
       status: sheet.status || 'draft',
       notes: sheet.notes || '',
+      // Fluxo de aprovação/devolução (mesmo ciclo da Planilha de Campo).
+      // O guard do servidor (in_situ_na_approval_guard.js) descarta tentativa do
+      // técnico de alterar essas colunas — o Admin é quem as define.
+      returned_fields:
+        sheet.returned_fields === undefined || sheet.returned_fields === null
+          ? null
+          : Array.isArray(sheet.returned_fields)
+            ? JSON.stringify(sheet.returned_fields)
+            : String(sheet.returned_fields),
+      review_notes: sheet.review_notes || '',
+      submitted_at: sheet.submitted_at || '',
+      approved_at: sheet.approved_at || '',
+      returned_at: sheet.returned_at || '',
+      returned_by: sheet.returned_by || '',
+      returned_by_name: sheet.returned_by_name || '',
       client_token:
         sheet.client_token || `na_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       archived: sheet.archived ?? false,
