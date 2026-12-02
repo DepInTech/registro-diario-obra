@@ -425,9 +425,10 @@ export function InSituPage({ query = '' }: { query?: string }) {
     }
   }
 
-  // Devolução corrente: campo simples liberado pelo Admin? (Admin edita tudo)
+  // Rascunho é editável; na devolução, só os campos liberados pelo Admin (Admin edita tudo)
   const isReturnedField = (fieldName: string) =>
     isAdmin ||
+    formData.status === 'draft' ||
     (formData.status === 'returned' &&
       isFieldAllowedOnReturn(fieldName, formData.returned_fields, 'returned'))
 
@@ -559,18 +560,10 @@ export function InSituPage({ query = '' }: { query?: string }) {
                         variant="outline"
                         className={cn(
                           'text-[10px] uppercase font-bold shrink-0',
-                          sheet.status === 'approved'
-                            ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                            : sheet.status === 'submitted'
-                              ? 'border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                              : 'border-slate-300 bg-slate-50 text-slate-700 dark:bg-slate-900 dark:text-slate-300',
+                          sheetStatusBadgeClass(sheet.status),
                         )}
                       >
-                        {sheet.status === 'approved'
-                          ? 'Aprovado'
-                          : sheet.status === 'submitted'
-                            ? 'Enviado'
-                            : 'Rascunho'}
+                        {sheetStatusLabel(sheet.status)}
                       </Badge>
                     </div>
                   </CardHeader>
@@ -635,18 +628,10 @@ export function InSituPage({ query = '' }: { query?: string }) {
               variant="outline"
               className={cn(
                 'text-[10px] uppercase font-bold',
-                formData.status === 'approved'
-                  ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
-                  : formData.status === 'submitted'
-                    ? 'border-blue-500 bg-blue-50 text-blue-800'
-                    : 'border-slate-300 bg-slate-50 text-slate-700',
+                sheetStatusBadgeClass(formData.status),
               )}
             >
-              {formData.status === 'approved'
-                ? 'Aprovado'
-                : formData.status === 'submitted'
-                  ? 'Enviado'
-                  : 'Rascunho'}
+              {sheetStatusLabel(formData.status)}
             </Badge>
           </div>
         </div>

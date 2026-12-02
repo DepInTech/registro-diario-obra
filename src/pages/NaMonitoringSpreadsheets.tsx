@@ -229,6 +229,27 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
     })
   })
 
+  /**
+   * Gate de edição da planilha de NA:
+   *  - Admin edita tudo;
+   *  - draft/reenvio: editável;
+   *  - submitted/approved: bloqueado;
+   *  - returned: só os campos liberados pelo Admin em returned_fields
+   *    (lista vazia/ausente = todos liberados, compatibilidade com registros antigos).
+   */
+  const canEditField = (fieldName: string) => {
+    if (isAdmin) return true
+    const st = sheetFormData.status || 'draft'
+    if (st === 'submitted' || st === 'approved') return false
+    if (st === 'returned') return isReturnedField(fieldName)
+    return true
+  }
+  const canEditSheet = canEditSheetFields(
+    isAdmin,
+    sheetFormData.status,
+    sheetFormData.returned_fields,
+  )
+
   // Filtragem
   const filteredSheets = useMemo(() => {
     if (!query) return sheets
@@ -313,6 +334,16 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
       id: sheet.id,
       client_token: sheet.client_token,
       archived: sheet.archived,
+      // Fluxo de aprovação: carrega o estado da devolução para o formulário
+      // (banner de motivo/campos e preservação ao salvar)
+      status: sheet.status || 'draft',
+      review_notes: sheet.review_notes || '',
+      returned_fields: sheet.returned_fields ?? null,
+      submitted_at: sheet.submitted_at || '',
+      approved_at: sheet.approved_at || '',
+      returned_at: sheet.returned_at || '',
+      returned_by: sheet.returned_by || '',
+      returned_by_name: sheet.returned_by_name || '',
     })
     setIsEditingSheet(true)
   }
@@ -426,9 +457,13 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
     })
   }
 
-  /** Devolução corrente: campo liberado pelo Admin? (Admin edita tudo) */
+  /**
+   * Campo editável para o técnico: rascunho é sempre editável; na devolução,
+   * só os campos liberados pelo Admin (Admin edita tudo).
+   */
   const isReturnedField = (fieldName: string) =>
     isAdmin ||
+    (sheetFormData.status || 'draft') === 'draft' ||
     (sheetFormData.status === 'returned' &&
       isFieldAllowedOnReturn(fieldName, sheetFormData.returned_fields, 'returned'))
 
@@ -744,18 +779,16 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                   variant="outline"
                   className={cn(
                     'text-[10px] uppercase font-bold',
-                    sheetFormData.status === 'approved'
-                      ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
-                      : sheetFormData.status === 'submitted'
-                        ? 'border-blue-500 bg-blue-50 text-blue-800'
-                        : 'border-slate-300 bg-slate-50 text-slate-700',
+                    sheetStatusBadgeClass(sheetFormData.status),
                   )}
                 >
                   {sheetFormData.status === 'approved'
                     ? 'Aprovado'
                     : sheetFormData.status === 'submitted'
                       ? 'Enviado'
-                      : 'Rascunho'}
+                      : sheetFormData.status === 'returned'
+                        ? 'Devolvido'
+                        : 'Rascunho'}
                 </Badge>
               </h2>
               <p className="text-xs text-slate-500">
@@ -769,7 +802,8 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
             <Button
               type="button"
               onClick={handleAddNewWellReading}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs min-h-[38px] shadow-sm font-semibold"
+              disabled={!canEditField('readings')}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs min-h-[38px] shadow-sm font-semibold disabled:opacity-50"
               title="Adiciona um novo poço à planilha dentro da estrutura de blocos"
             >
               <Plus className="mr-1.5 h-4 w-4" />＋ Adicionar Poço
@@ -1087,8 +1121,9 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                         onChange={(e) =>
                           setSheetFormData((p) => ({ ...p, contract_number: e.target.value }))
                         }
+                        readOnly={!canEditField('contract_number')}
                         placeholder="Ex.: CT 5900089378"
-                        className="h-8 w-80 font-bold font-mono text-xs border-slate-400 dark:border-slate-700"
+                        className="h-8 w-80 font-bold font-mono text-xs border-slate-400 dark:border-slate-700 read-only:opacity-70 read-only:cursor-not-allowed"
                       />
                       <span className="text-[11px] text-slate-500 italic">
                         (Identificação do contrato da área/projeto)
@@ -1112,8 +1147,9 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                         onChange={(e) =>
                           setSheetFormData((p) => ({ ...p, area_name: e.target.value }))
                         }
+                        readOnly={!canEditField('area_name')}
                         placeholder="Ex.: KM244 - ALTO ALEGRE DO PINDARÉ/MA"
-                        className="h-8 max-w-lg font-bold uppercase text-xs sm:text-sm border-slate-400 dark:border-slate-700 bg-white dark:bg-slate-950"
+                        className="h-8 max-w-lg font-bold uppercase text-xs sm:text-sm border-slate-400 dark:border-slate-700 bg-white dark:bg-slate-950 read-only:opacity-70 read-only:cursor-not-allowed"
                       />
                     </div>
                   </td>
@@ -1154,10 +1190,13 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                         onChange={(e) =>
                           setSheetFormData((p) => ({ ...p, date: applyDateMask(e.target.value) }))
                         }
+                        readOnly={!canEditField('date')}
                         placeholder="DD/MM/AAAA"
                         maxLength={10}
+                        inputMode="numeric"
+                        autoComplete="off"
                         className={cn(
-                          'h-7 w-32 font-mono text-center text-xs border-slate-400 dark:border-slate-700',
+                          'h-7 w-32 font-mono text-center text-xs border-slate-400 dark:border-slate-700 read-only:opacity-70 read-only:cursor-not-allowed',
                           sheetFormData.date &&
                             !isValidBrDate(sheetFormData.date) &&
                             'border-rose-500 bg-rose-50 dark:bg-rose-950/40',
@@ -1171,8 +1210,9 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                         onChange={(e) =>
                           setSheetFormData((p) => ({ ...p, responsible_name: e.target.value }))
                         }
+                        readOnly={!canEditField('responsible_name')}
                         placeholder="Técnico responsável"
-                        className="h-7 w-48 text-xs border-slate-400 dark:border-slate-700 hidden sm:inline-flex"
+                        className="h-7 w-48 text-xs border-slate-400 dark:border-slate-700 hidden sm:inline-flex read-only:opacity-70 read-only:cursor-not-allowed"
                       />
                     </div>
                   </td>
@@ -1188,8 +1228,9 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                             onChange={(e) =>
                               setSheetFormData((p) => ({ ...p, weather: e.target.value }))
                             }
+                            readOnly={!canEditField('weather')}
                             placeholder="Descreva o clima..."
-                            className="h-7 text-xs flex-1 border-slate-400 dark:border-slate-700"
+                            className="h-7 text-xs flex-1 border-slate-400 dark:border-slate-700 read-only:opacity-70 read-only:cursor-not-allowed"
                           />
                           <Button
                             type="button"
@@ -1212,7 +1253,8 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                               weather: e.target.value === 'Outros' ? 'Outros' : e.target.value,
                             }))
                           }
-                          className="h-7 flex-1 rounded border border-slate-400 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                          disabled={!canEditField('weather')}
+                          className="h-7 flex-1 rounded border border-slate-400 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-950 disabled:opacity-70 disabled:cursor-not-allowed"
                         >
                           <option value="Ensolarado">Ensolarado</option>
                           <option value="Chuvoso">Chuvoso</option>
@@ -1340,18 +1382,21 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                                     e.target.value.toUpperCase(),
                                   )
                                 }
+                                readOnly={!canEditField('readings')}
                                 placeholder="PM-01"
                                 title="Código do poço (editável — clique para alterar)"
-                                className="h-6 w-full min-w-0 px-1 text-[11px] font-mono font-bold text-center uppercase rounded-none border-0 focus-visible:ring-1 focus-visible:ring-emerald-600 bg-transparent text-emerald-950 dark:text-emerald-200"
+                                className="h-6 w-full min-w-0 px-1 text-[11px] font-mono font-bold text-center uppercase rounded-none border-0 focus-visible:ring-1 focus-visible:ring-emerald-600 bg-transparent text-emerald-950 dark:text-emerald-200 read-only:opacity-70"
                               />
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveWellReading(originalIdx)}
-                                title={`Excluir poço ${item.well_code || ''}`}
-                                className="opacity-0 group-hover/cell:opacity-100 text-slate-400 hover:text-rose-600 p-0.5 rounded transition shrink-0"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
+                              {canEditField('readings') && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveWellReading(originalIdx)}
+                                  title={`Excluir poço ${item.well_code || ''}`}
+                                  className="opacity-0 group-hover/cell:opacity-100 text-slate-400 hover:text-rose-600 p-0.5 rounded transition shrink-0"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
                             </div>
                           </td>,
                           <td
@@ -1364,8 +1409,9 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                               onChange={(e) =>
                                 handleUpdateReadingCell(originalIdx, 'na_m', e.target.value)
                               }
+                              readOnly={!canEditField('readings')}
                               placeholder="—"
-                              className="h-6 w-full px-1 text-[11px] font-mono text-right rounded-none border-0 focus-visible:ring-1 focus-visible:ring-emerald-600 bg-transparent"
+                              className="h-6 w-full px-1 text-[11px] font-mono text-right rounded-none border-0 focus-visible:ring-1 focus-visible:ring-emerald-600 bg-transparent read-only:opacity-70"
                             />
                           </td>,
                           <td
@@ -1378,8 +1424,9 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                               onChange={(e) =>
                                 handleUpdateReadingCell(originalIdx, 'no_m', e.target.value)
                               }
+                              readOnly={!canEditField('readings')}
                               placeholder="—"
-                              className="h-6 w-full px-1 text-[11px] font-mono text-right rounded-none border-0 focus-visible:ring-1 focus-visible:ring-emerald-600 bg-transparent"
+                              className="h-6 w-full px-1 text-[11px] font-mono text-right rounded-none border-0 focus-visible:ring-1 focus-visible:ring-emerald-600 bg-transparent read-only:opacity-70"
                             />
                           </td>,
                           <td
@@ -1394,8 +1441,9 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                               onChange={(e) =>
                                 handleUpdateReadingCell(originalIdx, 'observation', e.target.value)
                               }
+                              readOnly={!canEditField('readings')}
                               placeholder=""
-                              className="h-6 w-full px-1 text-[11px] rounded-none border-0 focus-visible:ring-1 focus-visible:ring-emerald-600 bg-transparent"
+                              className="h-6 w-full px-1 text-[11px] rounded-none border-0 focus-visible:ring-1 focus-visible:ring-emerald-600 bg-transparent read-only:opacity-70"
                             />
                           </td>,
                         ]
@@ -1414,9 +1462,10 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                       <textarea
                         value={sheetFormData.notes || ''}
                         onChange={(e) => setSheetFormData((p) => ({ ...p, notes: e.target.value }))}
+                        readOnly={!canEditField('notes')}
                         placeholder="Observações de campo sobre as condições da área, poços secos, obstruções ou anomalias..."
                         rows={3}
-                        className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 p-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-600 text-slate-800 dark:text-slate-200"
+                        className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 p-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-600 text-slate-800 dark:text-slate-200 read-only:opacity-70 read-only:cursor-not-allowed"
                       />
                     </div>
                   </td>
@@ -1730,18 +1779,16 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                           variant="outline"
                           className={cn(
                             'text-[10px] uppercase font-bold shrink-0',
-                            sheet.status === 'approved'
-                              ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
-                              : sheet.status === 'submitted'
-                                ? 'border-blue-500 bg-blue-50 text-blue-800'
-                                : 'border-slate-300 bg-slate-50 text-slate-700',
+                            sheetStatusBadgeClass(sheet.status),
                           )}
                         >
                           {sheet.status === 'approved'
                             ? 'Aprovado'
                             : sheet.status === 'submitted'
                               ? 'Enviado'
-                              : 'Rascunho'}
+                              : sheet.status === 'returned'
+                                ? 'Devolvido'
+                                : 'Rascunho'}
                         </Badge>
                       </div>
                     </CardHeader>
