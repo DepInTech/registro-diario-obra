@@ -2002,6 +2002,12 @@ function FieldFullEditor({
 
   const isFieldLockedByAdmin = (field: string) => {
     if (isAdmin) return false
+    // CORREÇÃO: planilha NOVA (rascunho recém-criado) inicia com TODOS os campos
+    // liberados — o bloqueio por conteúdo (ficha base / admin_snapshot) só se
+    // aplica a fichas já existentes fora do ciclo de devolução. CLIMA nunca
+    // inicia bloqueado: o técnico escolhe/altera o clima normalmente.
+    if (field === 'weather') return false
+    if (isNew && !isReturnedCycle) return false
     const val = snapshotFilledFields[field]
     if (val === undefined || val === null) return false
     if (typeof val === 'boolean') {
@@ -2038,7 +2044,9 @@ function FieldFullEditor({
       return
     }
     // Configuração da área: campo pré-preenchido pelo Admin não aceita edição do Técnico.
-    if (isAreaPresetLocked(field as string)) {
+    // EXCEÇÃO — CLIMA: o clima é condição do DIA (preenchido pelo técnico em campo),
+    // nunca inicia bloqueado mesmo quando a área tem preset de clima configurado.
+    if (field !== 'weather' && isAreaPresetLocked(field as string)) {
       return
     }
     if (!isFieldEditableForTechnician(field as string)) {
