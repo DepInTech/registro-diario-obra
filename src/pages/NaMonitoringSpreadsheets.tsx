@@ -15,6 +15,10 @@ import {
   ArrowUp,
   ArrowDown,
   ListOrdered,
+  CheckCircle2,
+  AlertCircle,
+  AlertTriangle,
+  Loader2,
 } from 'lucide-react'
 import { printNaSheet, chunkInto4Columns, get4ColumnRows } from '@/services/naSheetExport'
 import { Button } from '@/components/ui/button'
@@ -61,6 +65,17 @@ import { Textarea } from '@/components/ui/textarea'
 import type { NaAreaConfig, NaSheet, NaWellReadingRow } from '@/types/inSituAndNa'
 
 const FIXED_WEATHER_CHOICES = ['Ensolarado', 'Chuvoso', 'Instável']
+
+// Campos que o Admin pode liberar na devolução (mesmo ciclo do In-Situ e da Planilha de Campo)
+const NA_RETURN_OPTIONS = [
+  { id: 'contract_number', label: 'Contrato' },
+  { id: 'area_name', label: 'Localidade / Área' },
+  { id: 'date', label: 'Data' },
+  { id: 'weather', label: 'Clima' },
+  { id: 'responsible_name', label: 'Responsável' },
+  { id: 'notes', label: 'Observações' },
+  { id: 'readings', label: 'Leituras dos poços (NA/NO)' },
+] as const
 
 export function NaMonitoringPage({ query = '' }: { query?: string }) {
   const { user } = useAuth()
@@ -798,26 +813,125 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
               </Button>
             )}
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => handleSaveSheet('draft')}
-              className="text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 min-h-[38px]"
-            >
-              <Save className="mr-1.5 h-3.5 w-3.5" />
-              Salvar Rascunho
-            </Button>
+            {canEditSheetFields(isAdmin, sheetFormData.status, sheetFormData.returned_fields) && (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleSaveSheet('draft')}
+                  className="text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 min-h-[38px]"
+                >
+                  <Save className="mr-1.5 h-3.5 w-3.5" />
+                  {sheetFormData.status === 'returned' ? 'Salvar Correção' : 'Salvar Rascunho'}
+                </Button>
 
-            <Button
-              size="sm"
-              onClick={() => handleSaveSheet('submitted')}
-              className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs min-h-[38px] shadow-sm font-semibold"
-            >
-              <Send className="mr-1.5 h-3.5 w-3.5" />
-              Enviar / Salvar
-            </Button>
+                <Button
+                  size="sm"
+                  onClick={() => handleSaveSheet('submitted')}
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs min-h-[38px] shadow-sm font-semibold"
+                >
+                  <Send className="mr-1.5 h-3.5 w-3.5" />
+                  {sheetFormData.status === 'returned'
+                    ? 'Reenviar para aprovação'
+                    : 'Enviar / Salvar'}
+                </Button>
+              </>
+            )}
+
+            {/* Admin: aprovar ou devolver quando pendente */}
+            {isAdmin && sheetFormData.status === 'submitted' && (
+              <>
+                <Button
+                  size="sm"
+                  onClick={() => handleAdminStatusChange('approved')}
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs min-h-[38px] shadow-sm font-semibold"
+                >
+                  <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                  Aprovar Planilha
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setReviewOpen(true)}
+                  className="text-xs border-amber-400 text-amber-900 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 min-h-[38px] font-semibold"
+                >
+                  <AlertCircle className="mr-1.5 h-3.5 w-3.5" />
+                  Devolver
+                </Button>
+              </>
+            )}
           </div>
         </div>
+
+        {/* Banner de devolução: motivo, campos liberados e quem devolveu — mesmo padrão do In-Situ */}
+        {sheetFormData.status === 'returned' && (
+          <div className="rounded-2xl border-2 border-amber-400 bg-amber-50/90 p-5 dark:border-amber-700 dark:bg-amber-950/40 shadow-sm space-y-3">
+            <div className="flex items-start gap-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-200/80 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="flex-1">
+                <h3 className="font-bold text-amber-950 dark:text-amber-200 text-sm">
+                  ⚠️ Correção solicitada pelo Administrador
+                </h3>
+                <p className="text-xs font-medium text-amber-900 dark:text-amber-300 mt-1.5 leading-relaxed bg-white/70 dark:bg-slate-900/60 p-3 rounded-lg border border-amber-200/80 dark:border-amber-900/60">
+                  {sheetFormData.review_notes ||
+                    'Por favor, revise os campos indicados e reenvie para aprovação.'}
+                </p>
+                {parseReturnedFields(sheetFormData.returned_fields).length > 0 && (
+                  <div className="mt-2">
+                    <span className="text-[11px] font-semibold text-amber-900 dark:text-amber-300 block mb-1">
+                      Campos solicitados para correção:
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {parseReturnedFields(sheetFormData.returned_fields).map((f) => {
+                        const opt = NA_RETURN_OPTIONS.find((o) => o.id === f)
+                        return (
+                          <span
+                            key={f}
+                            className="inline-flex items-center rounded-md bg-amber-200/80 dark:bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-100"
+                          >
+                            🟨 {opt?.label || f}
+                          </span>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+                {(sheetFormData.returned_by_name || sheetFormData.returned_at) && (
+                  <p className="text-[11px] text-amber-800/90 dark:text-amber-400 mt-2">
+                    {sheetFormData.returned_by_name && (
+                      <>
+                        Devolvido por: <b>{sheetFormData.returned_by_name}</b>
+                      </>
+                    )}
+                    {sheetFormData.returned_by_name && sheetFormData.returned_at && ' · '}
+                    {sheetFormData.returned_at && (
+                      <>em {new Date(sheetFormData.returned_at).toLocaleString('pt-BR')}</>
+                    )}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Banner informativo quando enviado (técnico aguarda decisão) */}
+        {sheetFormData.status === 'submitted' && !isAdmin && (
+          <div className="rounded-2xl border-2 border-blue-300 bg-blue-50/90 p-4 dark:border-blue-800 dark:bg-blue-950/40 flex items-start gap-3">
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-200/80 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">
+              <Send className="h-4.5 w-4.5" />
+            </div>
+            <div>
+              <p className="font-bold text-blue-950 dark:text-blue-200 text-sm">
+                Planilha enviada para aprovação
+              </p>
+              <p className="text-xs text-blue-800/90 dark:text-blue-300/90">
+                Aguardando decisão do Administrador. Os campos estão bloqueados até a resposta.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Barra Informativa e de Controle de Poços */}
         <div className="space-y-2 bg-slate-50 dark:bg-slate-900/60 p-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs">
@@ -1742,6 +1856,82 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
           </TabsContent>
         )}
       </Tabs>
+
+      {/* Painel do Admin: devolver com motivo e campos autorizados à correção */}
+      <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <AlertCircle className="h-4.5 w-4.5 text-amber-600" />
+              Devolver planilha de NA para correção
+            </DialogTitle>
+            <DialogDescription>
+              Informe o motivo e marque os campos que o técnico poderá corrigir. Ele será
+              notificado.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="na-review-notes">Motivo da devolução</Label>
+              <Textarea
+                id="na-review-notes"
+                value={reviewNotes}
+                onChange={(e) => setReviewNotes(e.target.value)}
+                placeholder="Ex: nível de NA do poço PM-03 inconsistente; conferir data e clima."
+                rows={3}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Campos autorizados para correção</Label>
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+                {NA_RETURN_OPTIONS.map((opt) => (
+                  <label
+                    key={opt.id}
+                    htmlFor={`na-return-${opt.id}`}
+                    className="flex items-center gap-2.5 px-3 py-2 text-sm cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900"
+                  >
+                    <Checkbox
+                      id={`na-return-${opt.id}`}
+                      checked={reviewReturnedFields.includes(opt.id)}
+                      onCheckedChange={(checked) =>
+                        setReviewReturnedFields((prev) =>
+                          checked ? [...prev, opt.id] : prev.filter((f) => f !== opt.id),
+                        )
+                      }
+                    />
+                    <span className="text-slate-800 dark:text-slate-200">{opt.label}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Só os campos marcados ficarão editáveis para o técnico. Nenhum campo marcado =
+                somente leitura total (correção pelo Admin).
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" size="sm" onClick={() => setReviewOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => handleAdminStatusChange('returned')}
+              disabled={isSavingSheet}
+              className="bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+            >
+              {isSavingSheet ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="mr-1.5 h-3.5 w-3.5" />
+              )}
+              Confirmar devolução
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Confirmação de exclusão */}
       <AlertDialog open={Boolean(deleteConfirm)} onOpenChange={() => setDeleteConfirm(null)}>
