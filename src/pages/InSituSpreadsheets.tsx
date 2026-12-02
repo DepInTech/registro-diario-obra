@@ -695,15 +695,28 @@ export function InSituPage({ query = '' }: { query?: string }) {
               </Button>
             </>
           )}
-          {!isAdmin && (
-            <Button
-              size="sm"
-              onClick={() => handleSave('submitted')}
-              className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs min-h-[36px] shadow-sm font-semibold"
-            >
-              <Send className="mr-1.5 h-3.5 w-3.5" />
-              {formData.status === 'returned' ? 'Reenviar para aprovação' : 'Salvar e Enviar'}
-            </Button>
+          {!isAdmin && formData.status !== 'submitted' && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleSave('draft')}
+                className="text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 min-h-[36px] font-semibold"
+              >
+                <Save className="mr-1.5 h-3.5 w-3.5" />
+                {formData.status === 'returned' ? 'Salvar Correção' : 'Salvar Rascunho'}
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => handleSave('submitted')}
+                className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs min-h-[36px] shadow-sm font-semibold"
+              >
+                <Send className="mr-1.5 h-3.5 w-3.5" />
+                {formData.status === 'returned'
+                  ? 'Reenviar para aprovação'
+                  : 'Enviar para aprovação'}
+              </Button>
+            </>
           )}
 
           {/* Admin: aprovar ou devolver quando pendente */}

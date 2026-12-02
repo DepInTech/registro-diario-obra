@@ -862,11 +862,22 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                 </Button>
               </>
             )}
-            {/* Técnico: em 'returned' o reenvio continua possível ('Salvar Correção'
-                grava em 'returned' e o guard reverte campos fora da lista — fail-closed
-                também na UI); em draft o botão único envia. */}
-            {!isAdmin && (
+            {/* Técnico: "Salvar Rascunho" enquanto ainda não enviou; "Enviar para
+                aprovação" em draft; em 'returned' o reenvio continua possível
+                ('Salvar Correção' grava em 'returned' e o guard reverte campos fora
+                da lista — fail-closed também na UI). Em 'submitted' os dois somem:
+                o guard bloqueia qualquer edição do técnico. */}
+            {!isAdmin && sheetFormData.status !== 'submitted' && (
               <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleSaveSheet('draft')}
+                  className="text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 min-h-[38px] font-semibold"
+                >
+                  <Save className="mr-1.5 h-3.5 w-3.5" />
+                  {sheetFormData.status === 'returned' ? 'Salvar Correção' : 'Salvar Rascunho'}
+                </Button>
                 <Button
                   size="sm"
                   onClick={() => handleSaveSheet('submitted')}
@@ -875,7 +886,7 @@ export function NaMonitoringPage({ query = '' }: { query?: string }) {
                   <Send className="mr-1.5 h-3.5 w-3.5" />
                   {sheetFormData.status === 'returned'
                     ? 'Reenviar para aprovação'
-                    : 'Enviar / Salvar'}
+                    : 'Enviar para aprovação'}
                 </Button>
               </>
             )}
