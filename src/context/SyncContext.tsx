@@ -1678,13 +1678,21 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
               errStatusUpd === 0
             ) {
               totalErrors++
+              // 404/403 no PATCH = a regra de update recusou (ex.: registro já virou 'submitted'
+              // no servidor). Não é reenviável automaticamente: para de retentar (limite 3)
+              // e explica ao usuário. Dados locais permanecem intactos.
+              const stateMsg =
+                'Registro já enviado para aprovação (ou sem permissão de edição no servidor): suas edições locais foram preservadas. Converse com o administrador.'
               const sessionMsg =
-                errStatusUpd === 404
-                  ? 'Não foi possível confirmar no servidor (registro não localizado). A ficha continua salva no dispositivo e na fila — não será descartada.'
+                errStatusUpd === 404 || errStatusUpd === 403
+                  ? stateMsg
                   : 'Não foi possível confirmar no servidor (falha de sessão). Faça login novamente se persistir — a ficha segue na fila e será reenviada.'
               sheet.syncStatus = 'failed'
               sheet.syncError = sessionMsg
-              sheet.syncAttempts = (sheet.syncAttempts || 0) + 1
+              sheet.syncAttempts =
+                errStatusUpd === 404 || errStatusUpd === 403
+                  ? Math.max((sheet.syncAttempts || 0) + 1, 3)
+                  : (sheet.syncAttempts || 0) + 1
               errorsList.push(sessionMsg)
               await offlineStorage.saveFieldSheet(sheet)
               continue
