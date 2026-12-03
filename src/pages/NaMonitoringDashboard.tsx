@@ -348,6 +348,24 @@ export function NaMonitoringDashboard({ onOpenModule }: { onOpenModule?: () => v
       .filter((d) => d.value > 0)
   }, [areaSeries])
 
+  // Comparação NA — campanha anterior × atual (por poço, dados reais de na_sheets)
+  const naCompareData = useMemo(
+    () =>
+      areaSeries.points
+        .filter((p) => p.na !== null || p.naPrev !== null)
+        .map((p) => ({ well: p.well, atual: p.na, anterior: p.naPrev })),
+    [areaSeries],
+  )
+
+  // Comparação espessura de fase livre — campanha anterior × atual (NA − NO, só com ambos)
+  const fpCompareData = useMemo(
+    () =>
+      areaSeries.points
+        .filter((p) => p.freePhase !== null || p.freePhasePrev !== null)
+        .map((p) => ({ well: p.well, atual: p.freePhase, anterior: p.freePhasePrev })),
+    [areaSeries],
+  )
+
   const historyWells = useMemo(
     () =>
       Array.from(new Set(areaSeries.history.map((h) => h.well))).sort((a, b) =>
