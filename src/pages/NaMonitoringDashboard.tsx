@@ -81,6 +81,11 @@ import {
   type NaWellPoint,
   type NaWellStatus,
 } from '@/lib/naDashboardData'
+import {
+  PreviewCompareChart,
+  PreviewProfileChart,
+  PreviewStatusChart,
+} from '@/lib/naDashboardPreviewCharts'
 import { buildXlsx, type XlsxCell, type XlsxRow } from '@/lib/xlsxWriter'
 import { cn } from '@/lib/utils'
 
@@ -730,43 +735,20 @@ export function NaMonitoringDashboard({ onOpenModule }: { onOpenModule?: () => v
         </Card>
       </div>
 
-      {/* Gráficos */}
+      {/* Gráficos — modelo visual da prévia demo aprovada */}
       <div className="grid gap-4 xl:grid-cols-2">
-        {/* 1. Perfil de profundidade */}
+        {/* 1. Perfil NA/NO por poço (barras crescem de baixo para cima) */}
         <Card className="border border-slate-200 dark:border-slate-800 shadow-sm xl:col-span-2">
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-emerald-900 dark:text-emerald-300">
-              <BarChart3 className="h-4 w-4" /> Perfil de Profundidade por Poço
+              <BarChart3 className="h-4 w-4" /> Perfil NA/NO por Poço
             </CardTitle>
             <CardDescription className="text-xs">
-              Escala invertida: zero no topo (superfície), aumenta para baixo. NA em azul-petróleo,
-              NO em verde.
+              Barras crescem de baixo para cima, a partir da base. NA em azul-petróleo, NO em verde.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {profileData.length === 0 ? (
-              <EmptyChart />
-            ) : (
-              <ChartErrorBoundary label="Perfil de Profundidade">
-                <ChartContainer config={PROFILE_CHART_CONFIG} className="h-64 w-full">
-                  <BarChart data={profileData} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
-                    <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                    <XAxis dataKey="well" tickLine={false} axisLine={false} tickMargin={8} />
-                    <YAxis
-                      reversed
-                      domain={[0, (dataMax: number) => Math.max(1, Math.ceil(dataMax + 1))]}
-                      tickLine={false}
-                      axisLine={false}
-                      width={40}
-                    />
-                    <ChartTooltip content={<ChartTooltipContent />} />
-                    <ChartLegend content={<ChartLegendContent />} />
-                    <Bar dataKey="na" fill="var(--color-na)" radius={3} maxBarSize={26} />
-                    <Bar dataKey="no" fill="var(--color-no)" radius={3} maxBarSize={26} />
-                  </BarChart>
-                </ChartContainer>
-              </ChartErrorBoundary>
-            )}
+            {profileData.length === 0 ? <EmptyChart /> : <PreviewProfileChart data={profileData} />}
           </CardContent>
         </Card>
 
@@ -774,52 +756,56 @@ export function NaMonitoringDashboard({ onOpenModule }: { onOpenModule?: () => v
         <Card className="border border-slate-200 dark:border-slate-800 shadow-sm">
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-emerald-900 dark:text-emerald-300">
-              <Droplets className="h-4 w-4" /> Status Operacional
+              <Droplets className="h-4 w-4" /> Status dos Poços
             </CardTitle>
-            <CardDescription className="text-xs">
-              Distribuição dos poços da campanha atual.
-            </CardDescription>
+            <CardDescription className="text-xs">Distribuição na campanha atual.</CardDescription>
           </CardHeader>
           <CardContent>
             {statusData.length === 0 ? (
               <EmptyChart />
             ) : (
-              <ChartErrorBoundary label="Status Operacional">
-                <ChartContainer config={STATUS_CHART_CONFIG} className="mx-auto h-64 w-full">
-                  <PieChart>
-                    <ChartTooltip content={<ChartTooltipContent />} />
-                    <Pie
-                      data={statusData}
-                      dataKey="value"
-                      nameKey="status"
-                      innerRadius={60}
-                      outerRadius={95}
-                      paddingAngle={2}
-                      strokeWidth={0}
-                    >
-                      {statusData.map((d) => (
-                        <Cell key={d.status} fill={STATUS_COLORS[d.status]} />
-                      ))}
-                    </Pie>
-                  </PieChart>
-                </ChartContainer>
-              </ChartErrorBoundary>
+              <PreviewStatusChart data={statusData} total={totalWells} />
             )}
-            <div className="mt-2 flex flex-wrap justify-center gap-2 text-[11px]">
-              {statusData.map((d) => (
-                <span
-                  key={d.status}
-                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2 py-0.5 dark:border-slate-700"
-                >
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ background: STATUS_COLORS[d.status] }}
-                  />
-                  {d.label}: <b>{d.value}</b> (
-                  {totalWells > 0 ? Math.round((d.value / totalWells) * 100) : 0}%)
-                </span>
-              ))}
-            </div>
+          </CardContent>
+        </Card>
+
+        {/* 4 e 6. Comparação entre campanhas (NA e fase livre) */}
+        <Card className="border border-slate-200 dark:border-slate-800 shadow-sm">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-emerald-900 dark:text-emerald-300">
+              <ArrowUpDown className="h-4 w-4" /> NA — Campanha Anterior × Atual
+            </CardTitle>
+            <CardDescription className="text-xs">
+              {areaSeries.previousCampaign
+                ? `${areaSeries.previousCampaign.date} × ${areaSeries.campaign?.date} · barras crescem de baixo para cima`
+                : 'Sem campanha anterior para comparar.'}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {naCompareData.length === 0 ? (
+              <EmptyChart />
+            ) : (
+              <PreviewCompareChart data={naCompareData} metric="na" />
+            )}
+          </CardContent>
+        </Card>
+        <Card className="border border-slate-200 dark:border-slate-800 shadow-sm">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-emerald-900 dark:text-emerald-300">
+              <Droplets className="h-4 w-4" /> Espessura de Fase Livre — Anterior × Atual
+            </CardTitle>
+            <CardDescription className="text-xs">
+              {areaSeries.previousCampaign
+                ? `${areaSeries.previousCampaign.date} × ${areaSeries.campaign?.date} · NA − NO (quando ambos medidos)`
+                : 'Sem campanha anterior para comparar.'}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {fpCompareData.length === 0 ? (
+              <EmptyChart />
+            ) : (
+              <PreviewCompareChart data={fpCompareData} metric="freePhase" />
+            )}
           </CardContent>
         </Card>
 

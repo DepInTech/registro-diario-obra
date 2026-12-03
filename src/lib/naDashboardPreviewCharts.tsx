@@ -1,5 +1,6 @@
 /**
- * Gráficos da PRÉVIA VISUAL do Dashboard NA/NO — somente dados demo.
+ * Gráficos do Dashboard NA/NO — modelo visual aprovado na prévia demo.
+ * Usados pela PRÉVIA (dados demo) e pelo Dashboard OFICIAL (dados reais).
  * Cada gráfico fica isolado em um ChartErrorBoundary (um falhar não derruba a tela).
  */
 import {
@@ -72,7 +73,7 @@ interface ProfileDatum {
   no: number | null
 }
 
-/** Item 2 — perfil NA/NO por poço, escala de profundidade invertida (zero no topo). */
+/** Item 2 — perfil NA/NO por poço (barras crescem de baixo para cima, a partir da base). */
 export function PreviewProfileChart({ data }: { data: ProfileDatum[] }) {
   return (
     <ChartErrorBoundary label="Perfil NA/NO por poço">
@@ -81,7 +82,6 @@ export function PreviewProfileChart({ data }: { data: ProfileDatum[] }) {
           <CartesianGrid vertical={false} strokeDasharray="3 3" />
           <XAxis dataKey="well" tickLine={false} axisLine={false} tickMargin={8} />
           <YAxis
-            reversed
             domain={[0, (dataMax: number) => Math.max(1, Math.ceil(dataMax + 1))]}
             tickLine={false}
             axisLine={false}
@@ -203,7 +203,7 @@ export function PreviewCompareChart({
         <BarChart data={data} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
           <CartesianGrid vertical={false} strokeDasharray="3 3" />
           <XAxis dataKey="well" tickLine={false} axisLine={false} tickMargin={8} />
-          <YAxis reversed tickLine={false} axisLine={false} width={40} />
+          <YAxis tickLine={false} axisLine={false} width={40} />
           <ChartTooltip content={<ChartTooltipContent />} />
           <ChartLegend content={<ChartLegendContent />} />
           <Bar dataKey="anterior" fill="var(--color-anterior)" radius={3} maxBarSize={26} />

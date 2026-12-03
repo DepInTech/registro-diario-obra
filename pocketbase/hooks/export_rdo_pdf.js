@@ -125,7 +125,9 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
     <div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">
       <p style="margin:0 0 8px 0;text-align:center;font-size:11px;font-weight:bold;color:#000;">${fieldCaption}</p>
       <div style="display:inline-block;width:100%;max-width:680px;text-align:center;">
-        <img src="${fieldSrc}" style="width:100%;max-height:480px;object-fit:contain;border:1px solid #000;display:block;margin:0 auto;" alt="${fieldCaption}" />
+        <div style="height:78mm;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid #000;">
+          <img src="${fieldSrc}" style="max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" alt="${fieldCaption}" />
+        </div>
       </div>
     </div>`
   }
@@ -210,7 +212,9 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
           const caption = `Foto ${String(photoNum).padStart(2, '0')} – ${p.getString('caption') || 'Registro fotográfico de campo'}`
           return `
               <div class="photo-cell">
-                <img src="${photoSrcOf(p)}" alt="Foto ${photoNum}" />
+                <div class="photo-cell-img">
+                  <img src="${photoSrcOf(p)}" alt="Foto ${photoNum}" />
+                </div>
                 <div class="photo-cell-caption">${caption}</div>
               </div>`
         })
@@ -387,29 +391,40 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
         color: #000000;
       }
 
-      /* Fotos e Legendas — grade 2×2 (até 4 fotos por página) */
+      /* Fotos e Legendas — grade 2×2 (até 4 fotos por página).
+         Altura FIXA por célula (mm): o motor de impressão não respeita
+         flex/min-height para imagens, e é isso que fazia as fotos estourarem
+         as margens da folha. O contêiner .photo-cell-img limita fisicamente
+         a imagem; object-fit: contain mantém proporção, sem corte/distorção. */
       .photo-grid {
         display: grid;
         grid-template-columns: repeat(2, 1fr);
-        grid-template-rows: repeat(2, minmax(0, 1fr));
         gap: 8px;
         width: 100%;
-        flex: 1;
         margin-top: 10px;
-        min-height: 0;
       }
       .photo-cell {
         display: flex;
         flex-direction: column;
-        min-height: 0;
         border: 1px solid #000000;
         background: #ffffff;
+        overflow: hidden;
+        break-inside: avoid;
+        page-break-inside: avoid;
       }
-      .photo-cell img {
-        flex: 1;
-        min-height: 0;
-        width: 100%;
-        height: 100%;
+      .photo-cell-img {
+        height: 72mm;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        background: #ffffff;
+      }
+      .photo-cell-img img {
+        max-width: 100%;
+        max-height: 100%;
+        width: auto;
+        height: auto;
         object-fit: contain;
         display: block;
         background: #ffffff;

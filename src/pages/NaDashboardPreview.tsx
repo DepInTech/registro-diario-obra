@@ -213,7 +213,7 @@ export function NaDashboardPreview() {
                   Perfil NA/NO por poço
                 </CardTitle>
                 <CardDescription>
-                  Escala de profundidade invertida (zero no topo) — campanha {current.date}
+                  Barras crescem de baixo para cima, a partir da base — campanha {current.date}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -243,7 +243,7 @@ export function NaDashboardPreview() {
                   NA — campanha anterior × atual
                 </CardTitle>
                 <CardDescription>
-                  {previous.date} × {current.date} · escala invertida (zero no topo)
+                  {previous.date} × {current.date} · barras crescem de baixo para cima
                 </CardDescription>
               </CardHeader>
               <CardContent>

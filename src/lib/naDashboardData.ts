@@ -19,6 +19,12 @@ export interface NaWellPoint {
   naPrev: number | null
   /** ΔNA = NA atual − NA anterior (só com ambos preenchidos) */
   deltaNa: number | null
+  /** Fase livre da campanha anterior (NA − NO, só com ambos preenchidos) */
+  freePhasePrev: number | null
+  /** Δ fase livre = fase livre atual − anterior (só com ambas calculáveis) */
+  freePhaseDelta: number | null
+  /** Mudança da fase livre em relação à campanha anterior */
+  freePhaseChange: 'appeared' | 'grew' | 'shrank' | 'stable' | 'none'
   /** Data (dd/mm/aaaa) e clima da campanha atual do poço */
   date: string
   weather: string
@@ -184,13 +190,17 @@ export function buildAreaSeries(
   const previous = opts.compareWithPrevious ? campaigns[1] || null : null
 
   const prevNaByWell: Record<string, number> = {}
+  const prevFpByWell: Record<string, number> = {}
   if (previous && Array.isArray(previous.readings)) {
     for (const r of previous.readings) {
       if (!r || typeof r !== 'object') continue
       const row = r as NaWellReadingRow
       const well = String(row.well_code ?? '').trim()
+      if (!well) continue
       const na = parseNum(row.na_m)
-      if (well && na !== null && !(well in prevNaByWell)) prevNaByWell[well] = na
+      const no = parseNum(row.no_m)
+      if (na !== null && !(well in prevNaByWell)) prevNaByWell[well] = na
+      if (na !== null && no !== null && !(well in prevFpByWell)) prevFpByWell[well] = na - no
     }
   }
 
@@ -206,6 +216,16 @@ export function buildAreaSeries(
       const freePhase = na !== null && no !== null ? na - no : null
       const naPrev = well in prevNaByWell ? prevNaByWell[well] : null
       const deltaNa = na !== null && naPrev !== null ? na - naPrev : null
+      const freePhasePrev = well in prevFpByWell ? prevFpByWell[well] : null
+      const freePhaseDelta =
+        freePhase !== null && freePhasePrev !== null ? freePhase - freePhasePrev : null
+      let freePhaseChange: NaWellPoint['freePhaseChange'] = 'none'
+      if (freePhase !== null && freePhasePrev === null) freePhaseChange = 'appeared'
+      else if (freePhase !== null && freePhasePrev !== null && freePhase > freePhasePrev)
+        freePhaseChange = 'grew'
+      else if (freePhase !== null && freePhasePrev !== null && freePhase < freePhasePrev)
+        freePhaseChange = 'shrank'
+      else if (freePhase !== null && freePhasePrev !== null) freePhaseChange = 'stable'
       const inverted = na !== null && no !== null && no > na
       const observation = [row.observation, current.notes].filter(Boolean).join(' — ')
       points.push({
@@ -215,6 +235,9 @@ export function buildAreaSeries(
         freePhase,
         naPrev,
         deltaNa,
+        freePhasePrev,
+        freePhaseDelta,
+        freePhaseChange,
         date: current.date,
         dateIso: current.dateIso,
         weather: current.weather,
@@ -237,6 +260,9 @@ export function buildAreaSeries(
         freePhase: null,
         naPrev: prevNaByWell[w] ?? null,
         deltaNa: null,
+        freePhasePrev: prevFpByWell[w] ?? null,
+        freePhaseDelta: null,
+        freePhaseChange: 'none',
         date: current?.date || '',
         dateIso: current?.dateIso || '',
         weather: current?.weather || '',
@@ -342,27 +368,31 @@ export function buildDemoConfig(): NaAreaConfig {
 
 export const NA_DASHBOARD_TABLE_HEADERS = [
   'Poço',
-  'NA Atual (m)',
-  'NO Atual (m)',
-  'Espessura Fase Livre (m)',
   'NA Anterior (m)',
-  'Variação Δ NA (m)',
-  'Status/Obs.',
+  'NA Atual (m)',
+  'ΔNA',
+  'NO Atual (m)',
+  'Fase Livre (m)',
+  'Δ Fase Livre',
+  'Status',
+  'Observação',
 ]
 
 /** Linhas de tabela/exportação — NUNCA trata ausente como zero (usa '—'). */
 export function toExportRow(p: NaWellPoint): (string | number)[] {
   const f = (v: number | null) => (v === null ? '—' : v)
+  const d = (v: number | null) =>
+    v === null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(2).replace('.', ',')}`
   return [
     p.well,
+    f(p.naPrev),
     f(p.na),
+    d(p.deltaNa),
     f(p.no),
     f(p.freePhase),
-    f(p.naPrev),
-    f(p.deltaNa),
-    statusLabel(p.status) +
-      (p.inverted ? ' | Verificar inversão NA/NO' : '') +
-      (p.observation ? ` | ${p.observation}` : ''),
+    d(p.freePhaseDelta),
+    statusLabel(p.status) + (p.inverted ? ' | Verificar inversão NA/NO' : ''),
+    p.observation || '—',
   ]
 }
 

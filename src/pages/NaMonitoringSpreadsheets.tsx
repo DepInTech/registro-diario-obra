@@ -1117,30 +1117,32 @@ export function NaMonitoringPage({
         {/* 16 Colunas: 4 blocos de [Poço | NA (m) | NO (m) | Obs.]        */}
         {/* ============================================================== */}
         <div className="rounded-lg border-2 border-slate-500 dark:border-slate-700 bg-white dark:bg-slate-950 shadow-sm overflow-hidden">
-          {/* Container com scroll horizontal em telas menores para NUNCA quebrar a estrutura em cards */}
+          {/* Container com scroll horizontal em telas menores para NUNCA quebrar a estrutura em cards.
+              Obs. mais larga (leitura completa das observações) e campos numéricos proporcionalmente
+              mais estreitos — cada bloco continua somando 25% (16 colunas balanceadas). */}
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] border-collapse text-xs table-fixed">
+            <table className="w-full min-w-[1080px] border-collapse text-xs table-fixed">
               <colgroup>
                 {/* Bloco 1 (4 colunas) */}
-                <col className="w-[8%]" />
-                <col className="w-[6%]" />
-                <col className="w-[6%]" />
-                <col className="w-[5%]" />
+                <col className="w-[7%]" />
+                <col className="w-[5.5%]" />
+                <col className="w-[5.5%]" />
+                <col className="w-[7%]" />
                 {/* Bloco 2 (4 colunas) */}
-                <col className="w-[8%]" />
-                <col className="w-[6%]" />
-                <col className="w-[6%]" />
-                <col className="w-[5%]" />
+                <col className="w-[7%]" />
+                <col className="w-[5.5%]" />
+                <col className="w-[5.5%]" />
+                <col className="w-[7%]" />
                 {/* Bloco 3 (4 colunas) */}
-                <col className="w-[8%]" />
-                <col className="w-[6%]" />
-                <col className="w-[6%]" />
-                <col className="w-[5%]" />
+                <col className="w-[7%]" />
+                <col className="w-[5.5%]" />
+                <col className="w-[5.5%]" />
+                <col className="w-[7%]" />
                 {/* Bloco 4 (4 colunas) */}
-                <col className="w-[8%]" />
-                <col className="w-[6%]" />
-                <col className="w-[6%]" />
-                <col className="w-[5%]" />
+                <col className="w-[7%]" />
+                <col className="w-[5.5%]" />
+                <col className="w-[5.5%]" />
+                <col className="w-[7%]" />
               </colgroup>
               <tbody>
                 {/* LINHA 1: CONTRATO */}
@@ -1487,6 +1489,7 @@ export function NaMonitoringPage({
                               }
                               readOnly={!canEditField('readings')}
                               placeholder=""
+                              title={item.observation || ''}
                               className="h-6 w-full px-1 text-[11px] rounded-none border-0 focus-visible:ring-1 focus-visible:ring-emerald-600 bg-transparent read-only:opacity-70"
                             />
                           </td>,
