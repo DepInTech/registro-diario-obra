@@ -1119,30 +1119,34 @@ export function NaMonitoringPage({
         <div className="rounded-lg border-2 border-slate-500 dark:border-slate-700 bg-white dark:bg-slate-950 shadow-sm overflow-hidden">
           {/* Container com scroll horizontal em telas menores para NUNCA quebrar a estrutura em cards.
               Obs. claramente mais larga (leitura completa das observações) e campos numéricos
-              proporcionalmente mais estreitos — cada bloco continua somando 25% (16 colunas balanceadas). */}
+              sem cortar códigos longos de poços — cada bloco continua somando 25% (16 colunas balanceadas). */}
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1080px] border-collapse text-xs table-fixed">
               <colgroup>
-                {/* Bloco 1 (4 colunas): Poço 6 / NA 4,5 / NO 4,5 / Obs. 10 = 25% */}
-                <col className="w-[6%]" />
-                <col className="w-[4.5%]" />
-                <col className="w-[4.5%]" />
-                <col className="w-[10%]" />
+                {/* Distribuição equilibrada por bloco (soma 25%): Poço 8% comporta códigos
+                    longos (ex.: "OFICINA CENTRAL PM-012") sem cortes; NA/NO 4% exibem valores
+                    decimais inteiros ("3,34"); Obs. 9% mantém leitura e preenchimento confortáveis,
+                    sem esmagar as demais colunas. */}
+                {/* Bloco 1 (4 colunas): Poço 8 / NA 4 / NO 4 / Obs. 9 = 25% */}
+                <col className="w-[8%]" />
+                <col className="w-[4%]" />
+                <col className="w-[4%]" />
+                <col className="w-[9%]" />
                 {/* Bloco 2 (4 colunas) */}
-                <col className="w-[6%]" />
-                <col className="w-[4.5%]" />
-                <col className="w-[4.5%]" />
-                <col className="w-[10%]" />
+                <col className="w-[8%]" />
+                <col className="w-[4%]" />
+                <col className="w-[4%]" />
+                <col className="w-[9%]" />
                 {/* Bloco 3 (4 colunas) */}
-                <col className="w-[6%]" />
-                <col className="w-[4.5%]" />
-                <col className="w-[4.5%]" />
-                <col className="w-[10%]" />
+                <col className="w-[8%]" />
+                <col className="w-[4%]" />
+                <col className="w-[4%]" />
+                <col className="w-[9%]" />
                 {/* Bloco 4 (4 colunas) */}
-                <col className="w-[6%]" />
-                <col className="w-[4.5%]" />
-                <col className="w-[4.5%]" />
-                <col className="w-[10%]" />
+                <col className="w-[8%]" />
+                <col className="w-[4%]" />
+                <col className="w-[4%]" />
+                <col className="w-[9%]" />
               </colgroup>
               <tbody>
                 {/* LINHA 1: CONTRATO */}
