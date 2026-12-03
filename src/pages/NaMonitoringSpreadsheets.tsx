@@ -1118,31 +1118,31 @@ export function NaMonitoringPage({
         {/* ============================================================== */}
         <div className="rounded-lg border-2 border-slate-500 dark:border-slate-700 bg-white dark:bg-slate-950 shadow-sm overflow-hidden">
           {/* Container com scroll horizontal em telas menores para NUNCA quebrar a estrutura em cards.
-              Obs. mais larga (leitura completa das observações) e campos numéricos proporcionalmente
-              mais estreitos — cada bloco continua somando 25% (16 colunas balanceadas). */}
+              Obs. claramente mais larga (leitura completa das observações) e campos numéricos
+              proporcionalmente mais estreitos — cada bloco continua somando 25% (16 colunas balanceadas). */}
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1080px] border-collapse text-xs table-fixed">
               <colgroup>
-                {/* Bloco 1 (4 colunas) */}
-                <col className="w-[7%]" />
-                <col className="w-[5.5%]" />
-                <col className="w-[5.5%]" />
-                <col className="w-[7%]" />
+                {/* Bloco 1 (4 colunas): Poço 6 / NA 4,5 / NO 4,5 / Obs. 10 = 25% */}
+                <col className="w-[6%]" />
+                <col className="w-[4.5%]" />
+                <col className="w-[4.5%]" />
+                <col className="w-[10%]" />
                 {/* Bloco 2 (4 colunas) */}
-                <col className="w-[7%]" />
-                <col className="w-[5.5%]" />
-                <col className="w-[5.5%]" />
-                <col className="w-[7%]" />
+                <col className="w-[6%]" />
+                <col className="w-[4.5%]" />
+                <col className="w-[4.5%]" />
+                <col className="w-[10%]" />
                 {/* Bloco 3 (4 colunas) */}
-                <col className="w-[7%]" />
-                <col className="w-[5.5%]" />
-                <col className="w-[5.5%]" />
-                <col className="w-[7%]" />
+                <col className="w-[6%]" />
+                <col className="w-[4.5%]" />
+                <col className="w-[4.5%]" />
+                <col className="w-[10%]" />
                 {/* Bloco 4 (4 colunas) */}
-                <col className="w-[7%]" />
-                <col className="w-[5.5%]" />
-                <col className="w-[5.5%]" />
-                <col className="w-[7%]" />
+                <col className="w-[6%]" />
+                <col className="w-[4.5%]" />
+                <col className="w-[4.5%]" />
+                <col className="w-[10%]" />
               </colgroup>
               <tbody>
                 {/* LINHA 1: CONTRATO */}
@@ -1478,19 +1478,28 @@ export function NaMonitoringPage({
                           <td
                             key={`${keyPrefix}-obs`}
                             className={cn(
-                              'p-0.5',
+                              'p-0.5 align-top',
                               !isLastBlock && 'border-r-2 border-slate-400 dark:border-slate-700',
                             )}
                           >
-                            <Input
+                            {/* Obs. legível sem abrir o registro: quebra de linha automática
+                                e altura da linha acompanhando o conteúdo (sem cortar texto). */}
+                            <Textarea
                               value={item.observation || ''}
                               onChange={(e) =>
                                 handleUpdateReadingCell(originalIdx, 'observation', e.target.value)
                               }
+                              ref={(el) => {
+                                // Altura adaptativa: a linha cresce conforme o texto, sem cortar.
+                                if (el) {
+                                  el.style.height = 'auto'
+                                  el.style.height = `${el.scrollHeight}px`
+                                }
+                              }}
                               readOnly={!canEditField('readings')}
-                              placeholder=""
                               title={item.observation || ''}
-                              className="h-6 w-full px-1 text-[11px] rounded-none border-0 focus-visible:ring-1 focus-visible:ring-emerald-600 bg-transparent read-only:opacity-70"
+                              rows={1}
+                              className="min-h-6 w-full resize-none overflow-hidden px-1 py-0.5 text-[11px] leading-snug break-words whitespace-pre-wrap rounded-none border-0 focus-visible:ring-1 focus-visible:ring-emerald-600 bg-transparent text-slate-800 dark:text-slate-200 read-only:opacity-70"
                             />
                           </td>,
                         ]

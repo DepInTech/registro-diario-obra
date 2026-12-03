@@ -3,7 +3,6 @@ import {
   ChevronDown,
   ClipboardList,
   FileSpreadsheet,
-  FlaskConical,
   FolderKanban,
   Home,
   LogOut,
@@ -63,7 +62,6 @@ export type Page =
   | 'insitu'
   | 'na_monitoring'
   | 'na_dashboard'
-  | 'na_dashboard_preview'
   | 'users'
   | 'audit'
 
@@ -97,11 +95,6 @@ const allPrimary = [
 ]
 const admin = [
   { id: 'na_dashboard' as Page, label: 'Dashboard de Monitoramento', icon: BarChart3 },
-  {
-    id: 'na_dashboard_preview' as Page,
-    label: 'Prévia do Dashboard (DEMO)',
-    icon: FlaskConical,
-  },
   { id: 'users' as Page, label: 'Gestão de usuários', icon: Users },
   { id: 'audit' as Page, label: 'Logs de auditoria', icon: ShieldCheck },
 ]
@@ -121,10 +114,6 @@ const titles: Record<Page, { title: string; subtitle: string }> = {
   na_dashboard: {
     title: 'Dashboard de Monitoramento NA/NO',
     subtitle: 'Visão analítica de NA, NO e fase livre por campanha',
-  },
-  na_dashboard_preview: {
-    title: 'Prévia — Dashboard de Monitoramento NA/NO (DEMO)',
-    subtitle: 'Ilustração visual para avaliação dos administradores — dados fictícios',
   },
   users: { title: 'Gestão de usuários', subtitle: 'Acessos, perfis e atribuições por projeto' },
   audit: { title: 'Logs de auditoria', subtitle: 'Rastreabilidade completa de ações no sistema' },

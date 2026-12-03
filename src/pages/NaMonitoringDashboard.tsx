@@ -81,11 +81,7 @@ import {
   type NaWellPoint,
   type NaWellStatus,
 } from '@/lib/naDashboardData'
-import {
-  PreviewCompareChart,
-  PreviewProfileChart,
-  PreviewStatusChart,
-} from '@/lib/naDashboardPreviewCharts'
+import { NaCompareChart, NaProfileChart, NaStatusChart } from '@/lib/naDashboardCharts'
 import { buildXlsx, type XlsxCell, type XlsxRow } from '@/lib/xlsxWriter'
 import { cn } from '@/lib/utils'
 
@@ -766,7 +762,7 @@ export function NaMonitoringDashboard({ onOpenModule }: { onOpenModule?: () => v
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {profileData.length === 0 ? <EmptyChart /> : <PreviewProfileChart data={profileData} />}
+            {profileData.length === 0 ? <EmptyChart /> : <NaProfileChart data={profileData} />}
           </CardContent>
         </Card>
 
@@ -782,7 +778,7 @@ export function NaMonitoringDashboard({ onOpenModule }: { onOpenModule?: () => v
             {statusData.length === 0 ? (
               <EmptyChart />
             ) : (
-              <PreviewStatusChart data={statusData} total={totalWells} />
+              <NaStatusChart data={statusData} total={totalWells} />
             )}
           </CardContent>
         </Card>
@@ -803,7 +799,7 @@ export function NaMonitoringDashboard({ onOpenModule }: { onOpenModule?: () => v
             {naCompareData.length === 0 ? (
               <EmptyChart />
             ) : (
-              <PreviewCompareChart data={naCompareData} metric="na" />
+              <NaCompareChart data={naCompareData} metric="na" />
             )}
           </CardContent>
         </Card>
@@ -822,7 +818,7 @@ export function NaMonitoringDashboard({ onOpenModule }: { onOpenModule?: () => v
             {fpCompareData.length === 0 ? (
               <EmptyChart />
             ) : (
-              <PreviewCompareChart data={fpCompareData} metric="freePhase" />
+              <NaCompareChart data={fpCompareData} metric="freePhase" />
             )}
           </CardContent>
         </Card>
