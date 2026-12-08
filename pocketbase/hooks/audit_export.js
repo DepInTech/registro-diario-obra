@@ -21,7 +21,7 @@ routerAdd(
       format: action === 'export_excel' ? 'Excel' : action === 'add_well' ? 'Well' : 'PDF',
       well_code: String(body.well_code || ''),
       label: String(body.label || ''),
-      server_timestamp: log.getString('created') || new Date().toISOString(),
+      server_timestamp: new Date().toISOString(),
     })
     $app.save(log)
     return e.json(200, { success: true, audit_id: log.id })
