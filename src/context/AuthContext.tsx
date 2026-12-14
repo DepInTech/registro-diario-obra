@@ -255,10 +255,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             await offlineStorage.setCache(OFFLINE_AUTH_KEY, refreshed.record)
           }
         } catch (refreshErr) {
-          console.warn(
-            'Revalidação de sessão online falhou em segundo plano (mantendo sessão local):',
-            refreshErr,
-          )
+          const status = (refreshErr as any)?.status ?? (refreshErr as any)?.statusCode ?? 0
+          if (status === 401 || status === 403 || status === 404) {
+            // Token morto (401 "The request requires valid record authorization token"):
+            // sem este descarte o authStore guarda um token inválido e o app segue
+            // chamando auth-refresh/consultas com ele — rajada de 401 em loop nos logs
+            // e listagens (ex. usuários) voltando vazias ("Nenhum usuário encontrado").
+            // Limpar o authStore encerra a sessão quebrada e força o re-login elegante.
+            // Nenhum dado local é apagado — apenas o token morto sai de circulação.
+            console.warn(
+              'Revalidação de sessão online falhou com status',
+              status,
+              '— token morto descartado (authStore.clear); novo login exigido.',
+            )
+            pb.authStore.clear()
+          } else {
+            console.warn(
+              'Revalidação de sessão online falhou em segundo plano (mantendo sessão local):',
+              refreshErr,
+            )
+          }
         }
       }
     }

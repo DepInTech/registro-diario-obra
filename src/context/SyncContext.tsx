@@ -186,7 +186,20 @@ async function refreshSessionOrFalse(): Promise<boolean> {
     await pb.collection('users').authRefresh()
     return true
   } catch (refreshErr) {
-    console.warn('authRefresh falhou (sessão não recuperável):', refreshErr)
+    const status = (refreshErr as any)?.status ?? (refreshErr as any)?.statusCode ?? 0
+    if (status === 401 || status === 403 || status === 404) {
+      // Token definitivamente inválido: descartar o authStore é o que interrompe a
+      // rajada de auth-refresh 401 em loop e força o re-login elegante. Nenhum dado
+      // local é afetado — apenas o token morto sai de circulação.
+      console.warn(
+        'authRefresh falhou com status',
+        status,
+        '— token morto descartado (authStore.clear), exigindo novo login.',
+      )
+      pb.authStore.clear()
+    } else {
+      console.warn('authRefresh falhou (sessão não recuperável):', refreshErr)
+    }
     return false
   }
 }
@@ -302,10 +315,29 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     // Antes: gate silencioso em !pb.authStore.isValid fazia salvar/finalizar ficar
     // eternamente 'pending' no IndexedDB sem nunca avisar nem enviar ao servidor.
     if (!pb.authStore.isValid) {
+      // Token já descartado (authStore.clear após 401): não adianta chamar auth-refresh
+      // de novo — era a rajada de POST /api/collections/users/auth-refresh 401 em loop.
+      // Aborta com mensagem clara exigindo novo login; os itens ficam preservados.
+      if (!pb.authStore.token) {
+        console.warn('syncNow abortado: sem token (sessão encerrada). Faça login novamente.')
+        setSyncError(
+          'Sessão encerrada. Faça login novamente para sincronizar — os registros locais estão preservados.',
+        )
+        return
+      }
       try {
         await pb.collection('users').authRefresh()
       } catch (authErr) {
+        const authStatus = (authErr as any)?.status ?? (authErr as any)?.statusCode ?? 0
+        if (authStatus === 401 || authStatus === 403 || authStatus === 404) {
+          // Token morto (401 "The request requires valid record authorization token"):
+          // descarta o authStore para PARAR o loop de 401 e exigir re-login elegante.
+          pb.authStore.clear()
+        }
         console.warn('syncNow abortado: sessão inválida e renovação falhou:', authErr)
+        setSyncError(
+          'Sua sessão expirou. Faça login novamente para sincronizar — os registros locais estão preservados.',
+        )
         return
       }
     }
@@ -858,6 +890,14 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             }
           } catch (err: any) {
             console.error('Error syncing offline RDO create:', err)
+            const errStatusCreate = err?.status ?? err?.statusCode ?? 0
+            if (errStatusCreate === 401 && (await refreshSessionOrFalse())) {
+              // Sessão renovada: recoloca na fila sem queimar tentativas (sem perda de dado)
+              rdo.syncStatus = 'pending_create'
+              delete rdo.syncError
+              await offlineStorage.saveRdo(rdo)
+              continue
+            }
             totalErrors++
             const is400 = err?.status === 400 || err?.statusCode === 400
             const friendly = translateServerErrorMessage(err, 'rdo')
@@ -1170,9 +1210,29 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             }
           } catch (err: any) {
             console.error('Error syncing offline RDO update:', err)
-            if (err?.status === 404) {
+            const errStatusRdoUpd = err?.status ?? err?.statusCode ?? 0
+            if (errStatusRdoUpd === 404) {
               console.warn('Server RDO update 404, discarding local item:', rdo.id)
               await offlineStorage.deleteRdo(rdo.id)
+              continue
+            }
+            if (errStatusRdoUpd === 401) {
+              if (await refreshSessionOrFalse()) {
+                rdo.syncStatus = 'pending_update'
+                delete rdo.syncError
+                await offlineStorage.saveRdo(rdo)
+                continue
+              }
+              // Sessão irrecuperável (token já descartado): finaliza com mensagem clara,
+              // sem descartar o dado local.
+              totalErrors++
+              const expiredMsg =
+                'Sua sessão expirou. Faça login novamente e toque em Reenviar — os dados do RDO estão preservados.'
+              errorsList.push(expiredMsg)
+              rdo.syncStatus = 'failed'
+              rdo.syncError = expiredMsg
+              rdo.syncAttempts = Math.max((rdo.syncAttempts || 0) + 1, 3)
+              await offlineStorage.saveRdo(rdo)
               continue
             }
             totalErrors++
@@ -1418,6 +1478,14 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             totalSynced++
           } catch (err: any) {
             console.error('Error syncing offline FieldSheet create:', err)
+            const errStatusCreateSheet = err?.status ?? err?.statusCode ?? 0
+            if (errStatusCreateSheet === 401 && (await refreshSessionOrFalse())) {
+              // Sessão renovada: recoloca na fila sem queimar tentativas (sem perda de dado)
+              sheet.syncStatus = 'pending_create'
+              delete sheet.syncError
+              await offlineStorage.saveFieldSheet(sheet)
+              continue
+            }
             totalErrors++
             const is400 = err?.status === 400 || err?.statusCode === 400
             const friendly = translateServerErrorMessage(err, 'field')
@@ -1677,7 +1745,19 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
               errStatusUpd === 403 ||
               errStatusUpd === 0
             ) {
-              totalErrors++
+              if (errStatusUpd === 401) {
+                // Sessão rejeitada pelo servidor: tenta renovar UMA vez. Se renovar,
+                // a ficha volta para a fila sem queimar tentativas. Se a renovação
+                // falhar, o token morto já foi descartado (authStore.clear dentro de
+                // refreshSessionOrFalse) e a ficha é finalizada com mensagem explicativa
+                // — sem loop infinito de 401. Dados locais permanecem intactos.
+                if (await refreshSessionOrFalse()) {
+                  sheet.syncStatus = 'pending_update'
+                  delete sheet.syncError
+                  await offlineStorage.saveFieldSheet(sheet)
+                  continue
+                }
+              }
               // 404/403 no PATCH = a regra de update recusou (ex.: registro já virou 'submitted'
               // no servidor). Não é reenviável automaticamente: para de retentar (limite 3)
               // e explica ao usuário. Dados locais permanecem intactos.
@@ -1686,11 +1766,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
               const sessionMsg =
                 errStatusUpd === 404 || errStatusUpd === 403
                   ? stateMsg
-                  : 'Não foi possível confirmar no servidor (falha de sessão). Faça login novamente se persistir — a ficha segue na fila e será reenviada.'
+                  : 'Sua sessão expirou. Faça login novamente e toque em Reenviar — os dados da ficha estão preservados.'
               sheet.syncStatus = 'failed'
               sheet.syncError = sessionMsg
               sheet.syncAttempts =
-                errStatusUpd === 404 || errStatusUpd === 403
+                errStatusUpd === 404 || errStatusUpd === 403 || errStatusUpd === 401
                   ? Math.max((sheet.syncAttempts || 0) + 1, 3)
                   : (sheet.syncAttempts || 0) + 1
               errorsList.push(sessionMsg)
@@ -2627,9 +2707,16 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     const ensureAuthAndResend = async () => {
       try {
         if (!pb.authStore.isValid) {
+          // Token morto: chamar authRefresh de novo era a rajada de 401 em loop vista
+          // nos logs (POST /api/collections/users/auth-refresh 401). Descarta o
+          // authStore e sai — o usuário fará novo login; os itens ficam preservados.
           await pb.collection('users').authRefresh()
         }
-      } catch {
+      } catch (authErr: any) {
+        const initAuthStatus = authErr?.status ?? authErr?.statusCode ?? 0
+        if (initAuthStatus === 401 || initAuthStatus === 403 || initAuthStatus === 404) {
+          pb.authStore.clear()
+        }
         // Sem sessão válida e sem como renová-la: nada a reenviar agora.
         return
       }

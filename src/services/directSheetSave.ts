@@ -34,6 +34,12 @@ async function tryAuthRefresh(): Promise<boolean> {
     await pb.collection('users').authRefresh()
     return true
   } catch (refreshErr) {
+    const status = errStatus(refreshErr)
+    if (status === 401 || status === 403 || status === 404) {
+      // Token morto (401 "The request requires valid record authorization token"):
+      // descarta o authStore para PARAR o loop de auth-refresh 401 e exigir re-login.
+      pb.authStore.clear()
+    }
     console.warn('authRefresh falhou (sessão não recuperável):', refreshErr)
     return false
   }
