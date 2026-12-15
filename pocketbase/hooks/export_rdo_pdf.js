@@ -104,10 +104,12 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
       .join('')
 
   // Logo oficial EPA (mesma técnica do hook export_field_excel.js: lê o asset do
-  // projeto direto do servidor — data URI, nunca URL relativa).
+  // projeto direto do servidor — data URI, nunca URL relativa). Usa a logo
+  // definitiva src/assets/logo-epa-69a19.png (anexo do usuário); o arquivo antigo
+  // logo-epa-3e647.png é um rascunho e causava logo quebrada no PDF.
   let logoSrc = ''
   try {
-    const logoFile = $os.readFile('src/assets/logo-epa-3e647.png')
+    const logoFile = $os.readFile('src/assets/logo-epa-69a19.png')
     if (logoFile && logoFile.length > 0) {
       const logoBytes = new Uint8Array(logoFile)
       logoSrc = 'data:image/png;base64,' + $security.base64Encode(logoBytes)

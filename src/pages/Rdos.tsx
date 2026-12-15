@@ -54,7 +54,11 @@ import { cn } from '@/lib/utils'
 import pb from '@/lib/pocketbase/client'
 import { parseAdminSnapshot } from '@/lib/payloadSanitizer'
 import { type Status } from '@/data/epa'
-import { EPA_LOGO_BASE64 } from '@/components/epaLogoBase64'
+// Logo oficial do Grupo EPA (anexo do usuário) — importada como asset do Vite
+// para a TELA e para a IMPRESSÃO local. O antigo módulo base64 manual
+// (src/components/epaLogoBase64.ts) foi descartado aqui: dados corrompidos
+// deixavam a logo quebrada no PDF/impressão.
+import epaLogoAssetUrl from '@/assets/logo-epa-69a19.png'
 import { CorrectionHistorySection } from '@/components/CorrectionHistorySection'
 import {
   RDO_RETURN_OPTIONS,
@@ -3795,7 +3799,9 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
   const popup = window.open('', '_blank')
   if (!popup) return
 
-  const logoSrc = EPA_LOGO_BASE64
+  // Logo carregada como asset (import do Vite) — URL absoluta funciona no popup
+  // about:blank (mesma origem), sem depender de base64 manual.
+  const logoSrc = new URL(epaLogoAssetUrl, window.location.origin).href
 
   // Lista de poços: cadastrados no relatório. Se não houver nenhum poço, a tabela não deve aparecer no PDF.
   const wellsList = report.wells && report.wells.length > 0 ? report.wells : []
