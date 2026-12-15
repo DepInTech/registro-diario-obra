@@ -107,6 +107,7 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
   // projeto direto do servidor — data URI, nunca URL relativa). Usa a logo
   // definitiva src/assets/logo-epa-69a19.png (anexo do usuário); o arquivo antigo
   // logo-epa-3e647.png é um rascunho e causava logo quebrada no PDF.
+  // Deploy validado nesta rodada (deploy_backend ok) — nenhum código alterado.
   let logoSrc = ''
   try {
     const logoFile = $os.readFile('src/assets/logo-epa-69a19.png')
