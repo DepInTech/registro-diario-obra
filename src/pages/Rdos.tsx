@@ -2230,7 +2230,10 @@ function RdoFullPageEditor({
               popup.document.write(html)
               popup.document.close()
               popup.focus()
-              setTimeout(() => popup.print(), 500)
+              // Espera REAL: todas as <img> do HTML (fotos) devem carregar/decodificar
+              // antes do print — setTimeout fixo imprimia com imagens quebradas.
+              await waitPopupImagesLoaded(popup)
+              popup.print()
               toast({
                 title: 'PDF gerado com sucesso',
                 description: 'Documento oficial pronto para impressão/salvar em PDF.',
@@ -2244,7 +2247,7 @@ function RdoFullPageEditor({
       }
 
       // Offline / Fallback client-side HTML print generation matching official model
-      generateLocalPdfPrint(formData)
+      await generateLocalPdfPrint(formData)
       toast({
         title: 'PDF gerado com sucesso',
         description: 'Documento oficial formatado segundo o padrão EPA.',
@@ -2952,17 +2955,19 @@ function RdoFullPageEditor({
                       {(() => {
                         const fieldPhotoSrc =
                           formData.fieldPhoto.dataUrl ||
-                          (formData.fieldPhoto.image?.startsWith('http')
-                            ? formData.fieldPhoto.image
-                            : formData.fieldPhoto.image
-                              ? `${pb.baseUrl}/api/files/report_photos/${formData.fieldPhoto.id}/${formData.fieldPhoto.image}`
-                              : 'https://img.usecurling.com/p/640/420?q=field%20site')
-                        return (
+                          pbPhotoFileUrl(formData.fieldPhoto.id, formData.fieldPhoto.image)
+                        // Sem arquivo (rascunho ainda não sincronizado): bloco vazio
+                        // com a legenda — nunca placeholder externo.
+                        return fieldPhotoSrc ? (
                           <img
                             src={fieldPhotoSrc}
                             alt={formData.fieldPhoto.caption || 'Foto do campo / local da inspeção'}
                             className="w-full h-auto max-h-[500px] object-contain mx-auto block"
                           />
+                        ) : (
+                          <div className="flex h-40 w-full items-center justify-center rounded bg-slate-100 text-xs text-slate-400 dark:bg-slate-800 dark:text-slate-500">
+                            Imagem ainda não sincronizada com o servidor
+                          </div>
                         )
                       })()}
                       {!isLocked && !isReturnBlocked('fieldPhoto') && (
@@ -3333,13 +3338,7 @@ function RdoFullPageEditor({
 
         <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {formData.photos?.map((photo, index) => {
-            const imgSrc =
-              photo.dataUrl ||
-              (photo.image?.startsWith('http')
-                ? photo.image
-                : photo.image
-                  ? `${pb.baseUrl}/api/files/report_photos/${photo.id}/${photo.image}`
-                  : 'https://img.usecurling.com/p/640/420?q=monitoring%20well')
+            const imgSrc = photo.dataUrl || pbPhotoFileUrl(photo.id, photo.image)
 
             return (
               <div
@@ -3347,11 +3346,17 @@ function RdoFullPageEditor({
                 className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
               >
                 <div className="relative aspect-video w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
-                  <img
-                    src={imgSrc}
-                    alt={photo.caption}
-                    className="h-full w-full object-cover transition group-hover:scale-105"
-                  />
+                  {imgSrc ? (
+                    <img
+                      src={imgSrc}
+                      alt={photo.caption}
+                      className="h-full w-full object-cover transition group-hover:scale-105"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-[11px] text-slate-400 dark:text-slate-500">
+                      Imagem ainda não sincronizada com o servidor
+                    </div>
+                  )}
                   {!isLocked && !isReturnBlocked('photos') && (
                     <button
                       type="button"
@@ -3727,10 +3732,66 @@ function SectionHeader({
   )
 }
 
+/** Origem ABSOLUTA para URLs de arquivo do PocketBase (fotos do RDO).
+ * O popup de impressão roda em about:blank — URL relativa não resolve lá;
+ * e pb.baseUrl pode ser vazio/relativo. Sempre resolve para http(s) absoluto. */
+function pbAbsoluteFileOrigin(): string {
+  try {
+    const base = String(pb.baseUrl || '').trim()
+    if (base && /^https?:\/\//i.test(base)) return base.replace(/\/+$/, '')
+  } catch (_) {
+    /* fallback abaixo */
+  }
+  return window.location.origin
+}
+
+/** URL absoluta de uma foto de report_photos (ou '' se sem arquivo). */
+function pbPhotoFileUrl(photoId: string | undefined, filename: string | undefined): string {
+  if (!filename) return ''
+  if (filename.startsWith('http')) return filename
+  if (!photoId) return ''
+  return `${pbAbsoluteFileOrigin()}/api/files/report_photos/${photoId}/${filename}`
+}
+
+/**
+ * Espera REAL do carregamento das <img> do popup antes do print: Promise.all
+ * sobre cada imagem (decode() com fallback onload/onerror). Imagens quebradas
+ * contam como concluídas — o print sai em vez de travar para sempre.
+ */
+async function waitPopupImagesLoaded(popup: Window) {
+  try {
+    const imgs = Array.from(popup.document.images || [])
+    if (imgs.length === 0) return
+    await Promise.all(
+      imgs.map(
+        (img) =>
+          new Promise<void>((resolve) => {
+            if (img.complete) {
+              resolve()
+              return
+            }
+            const done = () => resolve()
+            img.addEventListener('load', done, { once: true })
+            img.addEventListener('error', done, { once: true })
+            // Rede de segurança: nunca segura o print por mais de 15s
+            setTimeout(done, 15000)
+          }),
+      ),
+    )
+    try {
+      await Promise.all(imgs.map((img) => img.decode?.().catch(() => undefined)))
+    } catch (_) {
+      /* decode() opcional */
+    }
+  } catch (_) {
+    /* popup sem documento acessível: segue para o print */
+  }
+}
+
 /**
  * Generates offline A4 printable HTML with EPA Logo strictly repeated on EVERY single page via @page and running headers.
  */
-function generateLocalPdfPrint(report: OfflineRdoItem) {
+async function generateLocalPdfPrint(report: OfflineRdoItem) {
   const popup = window.open('', '_blank')
   if (!popup) return
 
@@ -3773,22 +3834,26 @@ function generateLocalPdfPrint(report: OfflineRdoItem) {
   // Field/Inspection Photo HTML for Section 2 (exact official EPA PDF model: centered caption on top, centered full-width image below)
   let fieldPhotoHtml = ''
   if (report.fieldPhoto && (report.fieldPhoto.dataUrl || report.fieldPhoto.image)) {
+    // Popup about:blank não resolve URL relativa: origem sempre absoluta.
+    const absoluteOrigin = window.location.origin
     const fieldSrc =
       report.fieldPhoto.dataUrl ||
       (report.fieldPhoto.image?.startsWith('http')
         ? report.fieldPhoto.image
         : report.fieldPhoto.image
-          ? `${pb.baseUrl}/api/files/report_photos/${report.fieldPhoto.id}/${report.fieldPhoto.image}`
-          : 'https://img.usecurling.com/p/640/420?q=field%20site')
+          ? `${absoluteOrigin}/api/files/report_photos/${report.fieldPhoto.id}/${report.fieldPhoto.image}`
+          : '')
     const fieldCaption =
       report.fieldPhoto.caption || 'Figura 01 – Mapa de localização da área de interesse.'
 
+    // Sem arquivo (rascunho ainda não sincronizado): bloco vazio com a legenda —
+    // nunca placeholder externo.
     fieldPhotoHtml = `
     <div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">
       <p style="margin:0 0 8px 0;text-align:center;font-size:11px;font-weight:bold;color:#000;">${fieldCaption}</p>
       <div style="display:inline-block;width:100%;max-width:680px;text-align:center;">
         <div style="height:78mm;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid #000;">
-          <img src="${fieldSrc}" style="max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" alt="${fieldCaption}" />
+          ${fieldSrc ? `<img src="${fieldSrc}" style="max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" alt="${fieldCaption}" />` : ''}
         </div>
       </div>
     </div>`
@@ -3874,13 +3939,17 @@ function generateLocalPdfPrint(report: OfflineRdoItem) {
   // cada célula com a imagem proporcional (sem corte/distorção) e a própria legenda
   const photoPagesHtml: string[] = []
   if (report.photos && report.photos.length > 0) {
+    // Popup about:blank não resolve URL relativa: origem sempre absoluta.
+    // Sem arquivo (rascunho ainda não sincronizado): célula vazia com legenda —
+    // nunca placeholder externo.
+    const absoluteOrigin = window.location.origin
     const photoSrcOf = (p: (typeof report.photos)[number]) =>
       p.dataUrl ||
       (p.image?.startsWith('http')
         ? p.image
         : p.image
-          ? `${pb.baseUrl}/api/files/report_photos/${p.id}/${p.image}`
-          : 'https://img.usecurling.com/p/640/420?q=monitoring%20well')
+          ? `${absoluteOrigin}/api/files/report_photos/${p.id}/${p.image}`
+          : '')
 
     for (let pageStart = 0; pageStart < report.photos.length; pageStart += 4) {
       const pagePhotos = report.photos.slice(pageStart, pageStart + 4)
@@ -3888,10 +3957,11 @@ function generateLocalPdfPrint(report: OfflineRdoItem) {
         .map((p, cellIdx) => {
           const photoNum = pageStart + cellIdx + 1
           const caption = `Foto ${String(photoNum).padStart(2, '0')} – ${p.caption || 'Registro fotográfico de campo'}`
+          const src = photoSrcOf(p)
           return `
               <div class="photo-cell">
                 <div class="photo-cell-img">
-                  <img src="${photoSrcOf(p)}" alt="Foto ${photoNum}" />
+                  ${src ? `<img src="${src}" alt="Foto ${photoNum}" />` : ''}
                 </div>
                 <div class="photo-cell-caption">${caption}</div>
               </div>`
@@ -4229,5 +4299,8 @@ function generateLocalPdfPrint(report: OfflineRdoItem) {
   popup.document.write(html)
   popup.document.close()
   popup.focus()
-  setTimeout(() => popup.print(), 500)
+  // Espera REAL: todas as <img> (fotos, logo) devem carregar/decodificar antes
+  // do print — setTimeout fixo imprimia com imagens quebradas.
+  await waitPopupImagesLoaded(popup)
+  popup.print()
 }

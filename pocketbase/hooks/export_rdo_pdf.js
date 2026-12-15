@@ -1,35 +1,13 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-// Resolve a URL de um arquivo do PocketBase acessível pelo navegador.
-// IMPORTANTE: o HTML gerado é aberto num popup (about:blank) — URLs RELATIVAS
-// como "/api/files/..." NÃO resolvem lá. Por isso a URL base do PocketBase
-// (PB_INSTANCE_URL, definida pela plataforma Skip Cloud) é sempre prefixada.
-// Os arquivos de foto NÃO são "protected files" (nenhum file token é
-// necessário); o token é aceito como parâmetro opcional para robustez.
-const pocketbaseFileTokenUrl = (collection, recordId, filename, fileToken) => {
-  if (!collection || !recordId || !filename) return ''
-  const base = ($os.getenv('PB_INSTANCE_URL') || '').replace(/\/+$/, '')
-  if (!base) {
-    // Sem PB_INSTANCE_URL: cai para a URL da requisição atual (mesmo origin
-    // do app em produção no Skip Cloud).
-    try {
-      const origin = e.request.url.origin()
-      return origin + '/api/files/' + collection + '/' + recordId + '/' + filename
-    } catch (_) {
-      return '/api/files/' + collection + '/' + recordId + '/' + filename
-    }
-  }
-  const url =
-    base +
-    '/api/files/' +
-    encodeURIComponent(collection) +
-    '/' +
-    encodeURIComponent(recordId) +
-    '/' +
-    encodeURIComponent(filename)
-  return fileToken ? url + '?token=' + encodeURIComponent(fileToken) : url
-}
-
+// PDF do RDO (modelo oficial EPA).
+// IMPORTANTE (JSVM PocketBase): declarações top-level referenciadas dentro de
+// callbacks causam "Hook scoping error" — toda lógica auxiliar vive INLINE
+// dentro do corpo do callback da rota.
+// IMPORTANTE (URLs): o HTML é aberto num popup (about:blank) — URLs RELATIVAS
+// como "/api/files/..." NÃO resolvem lá. A URL base usada é a da requisição
+// (origem do PocketBase, servida ao navegador) e o token é opcional: os arquivos
+// de foto NÃO são "protected files". Se um dia passarem a ser, o token resolve.
 routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
   const auth = e.auth
   if (!auth) {
@@ -41,6 +19,46 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
   }
 
   const id = e.request.pathValue('id')
+
+  // Resolve a URL absoluta de um arquivo do PocketBase acessível pelo navegador.
+  // INLINE de propósito (regra JSVM): nenhuma função top-level é referenciada aqui.
+  const fileUrlFor = (collection, recordId, filename, fileToken) => {
+    if (!collection || !recordId || !filename) return ''
+    let base = ''
+    try {
+      base = ($os.getenv('PB_INSTANCE_URL') || '').replace(/\/+$/, '')
+    } catch (_) {
+      base = ''
+    }
+    if (!base) {
+      // Sem PB_INSTANCE_URL: cai para a origem da requisição atual.
+      try {
+        base = e.request.url.origin()
+      } catch (_) {
+        base = ''
+      }
+    }
+    if (!base) {
+      return (
+        '/api/files/' +
+        encodeURIComponent(collection) +
+        '/' +
+        encodeURIComponent(recordId) +
+        '/' +
+        encodeURIComponent(filename)
+      )
+    }
+    const url =
+      base +
+      '/api/files/' +
+      encodeURIComponent(collection) +
+      '/' +
+      encodeURIComponent(recordId) +
+      '/' +
+      encodeURIComponent(filename)
+    return fileToken ? url + '?token=' + encodeURIComponent(fileToken) : url
+  }
+
   const rdo = $app.findRecordById('reports_rdo', id)
   const project = $app.findRecordById('projects', rdo.getString('project'))
   const client = $app.findRecordById('clients', project.getString('client'))
@@ -85,91 +103,14 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
       )
       .join('')
 
-  let wellsPagesHtml = ''
-  if (wellsList.length > 0) {
-    wellsPagesHtml = `
-    <!-- PÁGINA: TABELA DE POÇOS PARTE 1 -->
-    <div class="rdo-page">
-      ${pageHeaderHtml}
-      <div class="rdo-page-content">
-        <table class="wells-table">
-          <thead>
-            <tr>
-              <th style="width:25%;">Identificação<br />do Poço</th>
-              <th style="width:25%;">Profundidade</th>
-              <th style="width:25%;">Data de<br />finalização</th>
-              <th style="width:25%;">Diâmetro do<br />Poço (pol.)</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${renderWellsRows(wellsPage1)}
-          </tbody>
-        </table>
-      </div>
-      ${pageFooterHtml}
-    </div>
-    ${
-      wellsPage2.length > 0
-        ? `
-    <!-- PÁGINA: TABELA DE POÇOS PARTE 2 -->
-    <div class="rdo-page">
-      ${pageHeaderHtml}
-      <div class="rdo-page-content">
-        <table class="wells-table">
-          <thead>
-            <tr>
-              <th style="width:25%;">Identificação<br />do Poço</th>
-              <th style="width:25%;">Profundidade</th>
-              <th style="width:25%;">Data de<br />finalização</th>
-              <th style="width:25%;">Diâmetro do<br />Poço (pol.)</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${renderWellsRows(wellsPage2)}
-          </tbody>
-        </table>
-      </div>
-      ${pageFooterHtml}
-    </div>`
-        : ''
-    }`
-  }
-
-  // Photos
-  const photos = $app.findRecordsByFilter('report_photos', `report = "${id}"`, 'order')
-  let fieldPhotoHtml = ''
-
-  const fieldPhotoRecord = photos.find((p) => p.getString('category') === 'field_inspection')
-  const generalPhotos = photos.filter((p) => p.getString('category') !== 'field_inspection')
-
-  if (fieldPhotoRecord) {
-    const fieldImg = fieldPhotoRecord.getString('image')
-    const fieldSrc = fieldImg
-      ? pocketbaseFileTokenUrl('report_photos', fieldPhotoRecord.id, fieldImg)
-      : ''
-    const fieldCaption =
-      fieldPhotoRecord.getString('caption') ||
-      'Figura 01 – Mapa de localização da área de interesse.'
-
-    fieldPhotoHtml = `
-    <div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">
-      <p style="margin:0 0 8px 0;text-align:center;font-size:11px;font-weight:bold;color:#000;">${fieldCaption}</p>
-      <div style="display:inline-block;width:100%;max-width:680px;text-align:center;">
-        <div style="height:78mm;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid #000;">
-          <img src="${fieldSrc}" style="max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" alt="${fieldCaption}" />
-        </div>
-      </div>
-    </div>`
-  }
-
   // Logo oficial EPA (mesma técnica do hook export_field_excel.js: lê o asset do
-  // projeto direto do servidor — nunca URL relativa, que não resolve no navegador)
+  // projeto direto do servidor — data URI, nunca URL relativa).
   let logoSrc = ''
   try {
-    const fs = $os.readFile('src/assets/logo-epa-3e647.png')
-    if (fs && fs.length > 0) {
-      const b64 = $security.base64Encode(fs)
-      logoSrc = 'data:image/png;base64,' + b64
+    const logoFile = $os.readFile('src/assets/logo-epa-3e647.png')
+    if (logoFile && logoFile.length > 0) {
+      const logoBytes = new Uint8Array(logoFile)
+      logoSrc = 'data:image/png;base64,' + $security.base64Encode(logoBytes)
     }
   } catch (_) {}
 
@@ -225,26 +166,79 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
     </div>
   `
 
+  // POÇOS: função (não string pronta) — avalia pageHeaderHtml/pageFooterHtml
+  // já declarados, evitando TDZ/ReferenceError.
+  const wellsPagesHtmlOf = () => {
+    if (wellsList.length === 0) return ''
+    const wellsTablePage = (rowsHtml) => `
+    <div class="rdo-page">
+      ${pageHeaderHtml}
+      <div class="rdo-page-content">
+        <table class="wells-table">
+          <thead>
+            <tr>
+              <th style="width:25%;">Identificação<br />do Poço</th>
+              <th style="width:25%;">Profundidade</th>
+              <th style="width:25%;">Data de<br />finalização</th>
+              <th style="width:25%;">Diâmetro do<br />Poço (pol.)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+      </div>
+      ${pageFooterHtml}
+    </div>`
+    return (
+      wellsTablePage(renderWellsRows(wellsPage1)) +
+      (wellsPage2.length > 0 ? wellsTablePage(renderWellsRows(wellsPage2)) : '')
+    )
+  }
+
+  // Photos
+  const photos = $app.findRecordsByFilter('report_photos', `report = "${id}"`, 'order')
+  let fieldPhotoHtml = ''
+
+  const fieldPhotoRecord = photos.find((p) => p.getString('category') === 'field_inspection')
+  const generalPhotos = photos.filter((p) => p.getString('category') !== 'field_inspection')
+
+  if (fieldPhotoRecord) {
+    const fieldImg = fieldPhotoRecord.getString('image')
+    const fieldSrc = fieldImg ? fileUrlFor('report_photos', fieldPhotoRecord.id, fieldImg) : ''
+    const fieldCaption =
+      fieldPhotoRecord.getString('caption') ||
+      'Figura 01 – Mapa de localização da área de interesse.'
+
+    fieldPhotoHtml = `
+    <div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">
+      <p style="margin:0 0 8px 0;text-align:center;font-size:11px;font-weight:bold;color:#000;">${fieldCaption}</p>
+      <div style="display:inline-block;width:100%;max-width:680px;text-align:center;">
+        <div style="height:78mm;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid #000;">
+          ${fieldSrc ? `<img src="${fieldSrc}" style="max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" alt="${fieldCaption}" />` : ''}
+        </div>
+      </div>
+    </div>`
+  }
+
   // Fotos em grade 2×2 — até 4 por página, ordem original, cada célula com
   // a imagem proporcional (object-fit: contain, sem corte/distorção) e legenda.
   // Fotos de rascunho ainda não sincronizadas (sem arquivo no servidor) NÃO
   // geram célula com ícone de imagem quebrada: são simplesmente omitidas.
   let photoPagesHtml = []
   if (generalPhotos.length > 0) {
-    const photoSrcOf = (p) => {
-      const img = p.getString('image')
-      return img ? pocketbaseFileTokenUrl('report_photos', p.id, img) : ''
-    }
     for (let pageStart = 0; pageStart < generalPhotos.length; pageStart += 4) {
       const pagePhotos = generalPhotos.slice(pageStart, pageStart + 4)
       const cells = pagePhotos
         .map((p, cellIdx) => {
           const photoNum = pageStart + cellIdx + 1
+          const img = p.getString('image')
+          const src = img ? fileUrlFor('report_photos', p.id, img) : ''
           const caption = `Foto ${String(photoNum).padStart(2, '0')} – ${p.getString('caption') || 'Registro fotográfico de campo'}`
           return `
               <div class="photo-cell">
                 <div class="photo-cell-img">
-                  <img src="${photoSrcOf(p)}" alt="Foto ${photoNum}" />
+                  ${src ? `<img src="${src}" alt="Foto ${photoNum}" />` : ''}
                 </div>
                 <div class="photo-cell-caption">${caption}</div>
               </div>`
@@ -527,7 +521,7 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
     </div>
 
     <!-- TABELA DE POÇOS (DINÂMICA: OMITIDA SE NÃO HOUVER POÇOS) -->
-    ${wellsPagesHtml}
+    ${wellsPagesHtmlOf()}
 
     <!-- PÁGINAS FOTOGRÁFICAS -->
     ${photoPagesHtml.join('\n')}
