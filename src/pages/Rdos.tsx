@@ -116,6 +116,20 @@ function techNameOf(report: {
   return 'Nome indisponível'
 }
 
+// Localidades oficiais do RDO — o campo "Local" é um dropdown com EXATAMENTE
+// estas duas opções. Valores legados fora da lista (ex.: "São Luís/MA") são
+// mapeados para a opção mais próxima; qualquer outro valor permanece exibido
+// como opção extra até ser alterado (nunca perde dados antigos).
+const RDO_LOCATION_OPTIONS = ['São Luís', 'Alto Alegre do Pindaré']
+
+function normalizeRdoLocation(raw?: string | null): string {
+  const v = String(raw || '').trim()
+  if (!v) return ''
+  if (/^s[ãa]o\s+lu[íi]s/i.test(v)) return 'São Luís'
+  if (/^alto\s+alegre/i.test(v)) return 'Alto Alegre do Pindaré'
+  return v
+}
+
 export function RdosPage({ query }: { query: string }) {
   const [editing, setEditing] = useState<OfflineRdoItem | null>(null)
   const [items, setItems] = useState<OfflineRdoItem[]>([])
@@ -701,7 +715,7 @@ export function RdosPage({ query }: { query: string }) {
       clientName: initialClientName,
       contractCode: initialContractCode,
       companyName: finalCompanyName,
-      location: initialLocation,
+      location: normalizeRdoLocation(initialLocation) || 'São Luís',
       reportDate: inheritedReportDate,
       weather: inheritedWeather,
       performedBy: finalPerformedBy,
@@ -2695,6 +2709,43 @@ function RdoFullPageEditor({
               })()
             )}
           </div>
+          {/* LOCAL (DROPDOWN OFICIAL): exatamente duas localidades — São Luís e Alto Alegre do Pindaré.
+              Valores legados fora da lista são mapeados (normalizeRdoLocation) ou mantidos como
+              opção extra preservada; ao reabrir o RDO a seleção anterior permanece. */}
+          <div>
+            <label className="epa-label" htmlFor="rdo-location-select">
+              Local (Cidade/Região)
+            </label>
+            {isFieldLockedByAdmin('location') ? (
+              <div className="mt-1.5 flex items-center px-3 py-2 rounded-lg bg-slate-100 text-slate-800 text-xs font-semibold border border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 min-h-[42px] cursor-not-allowed select-none">
+                <span>{normalizeRdoLocation(formData.location) || 'São Luís'}</span>
+              </div>
+            ) : (
+              <select
+                id="rdo-location-select"
+                value={
+                  RDO_LOCATION_OPTIONS.includes(normalizeRdoLocation(formData.location))
+                    ? normalizeRdoLocation(formData.location)
+                    : ''
+                }
+                onChange={(e) => {
+                  if (!e.target.value) return
+                  handleFieldChange('location', e.target.value)
+                }}
+                disabled={isLocked || isReturnBlocked('location')}
+                className={cn(
+                  'epa-input mt-1.5 min-h-[42px]',
+                  isReturnBlocked('location') && returnBlockedClass,
+                )}
+              >
+                {RDO_LOCATION_OPTIONS.includes(normalizeRdoLocation(formData.location)) ? null : (
+                  <option value="">{normalizeRdoLocation(formData.location)}</option>
+                )}
+                <option value="São Luís">São Luís</option>
+                <option value="Alto Alegre do Pindaré">Alto Alegre do Pindaré</option>
+              </select>
+            )}
+          </div>
           <div>
             <label className="epa-label">Número do RDO (Sequencial do Servidor)</label>
             <Input
@@ -3882,7 +3933,7 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
       <table class="header-meta-table">
         <tr>
           <td style="width:50%;"><b>Cliente:</b> ${report.clientName || 'VALE S.A.'}</td>
-          <td style="width:50%;"><b>Local:</b> ${report.location || 'Açailândia -MA.'}</td>
+          <td style="width:50%;"><b>Local:</b> ${normalizeRdoLocation(report.location) || 'São Luís'}</td>
         </tr>
         <tr>
           <td><b>Contrato:</b> ${report.contractCode || '5900117667'}</td>

@@ -1,6 +1,8 @@
 import { cn } from '@/lib/utils'
 
-import logoEpa from '@/assets/logo-epa-3e647.png'
+// Logo oficial do Grupo EPA (anexo do usuário). O arquivo antigo
+// logo-epa-3e647.png era um rascunho e renderizava quebrado.
+import logoEpa from '@/assets/logo-epa-69a19.png'
 
 export function EpaLogo({
   compact = false,
