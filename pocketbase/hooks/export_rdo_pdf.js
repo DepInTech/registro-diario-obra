@@ -1,5 +1,35 @@
 /// <reference path="../pb_data/types.d.ts" />
 
+// Resolve a URL de um arquivo do PocketBase acessível pelo navegador.
+// IMPORTANTE: o HTML gerado é aberto num popup (about:blank) — URLs RELATIVAS
+// como "/api/files/..." NÃO resolvem lá. Por isso a URL base do PocketBase
+// (PB_INSTANCE_URL, definida pela plataforma Skip Cloud) é sempre prefixada.
+// Os arquivos de foto NÃO são "protected files" (nenhum file token é
+// necessário); o token é aceito como parâmetro opcional para robustez.
+const pocketbaseFileTokenUrl = (collection, recordId, filename, fileToken) => {
+  if (!collection || !recordId || !filename) return ''
+  const base = ($os.getenv('PB_INSTANCE_URL') || '').replace(/\/+$/, '')
+  if (!base) {
+    // Sem PB_INSTANCE_URL: cai para a URL da requisição atual (mesmo origin
+    // do app em produção no Skip Cloud).
+    try {
+      const origin = e.request.url.origin()
+      return origin + '/api/files/' + collection + '/' + recordId + '/' + filename
+    } catch (_) {
+      return '/api/files/' + collection + '/' + recordId + '/' + filename
+    }
+  }
+  const url =
+    base +
+    '/api/files/' +
+    encodeURIComponent(collection) +
+    '/' +
+    encodeURIComponent(recordId) +
+    '/' +
+    encodeURIComponent(filename)
+  return fileToken ? url + '?token=' + encodeURIComponent(fileToken) : url
+}
+
 routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
   const auth = e.auth
   if (!auth) {
@@ -115,8 +145,8 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
   if (fieldPhotoRecord) {
     const fieldImg = fieldPhotoRecord.getString('image')
     const fieldSrc = fieldImg
-      ? `/api/files/report_photos/${fieldPhotoRecord.id}/${fieldImg}`
-      : 'https://img.usecurling.com/p/640/420?q=field%20site'
+      ? pocketbaseFileTokenUrl('report_photos', fieldPhotoRecord.id, fieldImg)
+      : ''
     const fieldCaption =
       fieldPhotoRecord.getString('caption') ||
       'Figura 01 – Mapa de localização da área de interesse.'
@@ -132,8 +162,9 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
     </div>`
   }
 
-  // Logo oficial EPA
-  let logoSrc = '/og-image.png'
+  // Logo oficial EPA (mesma técnica do hook export_field_excel.js: lê o asset do
+  // projeto direto do servidor — nunca URL relativa, que não resolve no navegador)
+  let logoSrc = ''
   try {
     const fs = $os.readFile('src/assets/logo-epa-3e647.png')
     if (fs && fs.length > 0) {
@@ -196,13 +227,13 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
 
   // Fotos em grade 2×2 — até 4 por página, ordem original, cada célula com
   // a imagem proporcional (object-fit: contain, sem corte/distorção) e legenda.
+  // Fotos de rascunho ainda não sincronizadas (sem arquivo no servidor) NÃO
+  // geram célula com ícone de imagem quebrada: são simplesmente omitidas.
   let photoPagesHtml = []
   if (generalPhotos.length > 0) {
     const photoSrcOf = (p) => {
       const img = p.getString('image')
-      return img
-        ? `/api/files/report_photos/${p.id}/${img}`
-        : 'https://img.usecurling.com/p/640/420?q=monitoring%20well'
+      return img ? pocketbaseFileTokenUrl('report_photos', p.id, img) : ''
     }
     for (let pageStart = 0; pageStart < generalPhotos.length; pageStart += 4) {
       const pagePhotos = generalPhotos.slice(pageStart, pageStart + 4)
