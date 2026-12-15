@@ -280,7 +280,8 @@ export function RdosPage({ query }: { query: string }) {
                 contractCode: contract?.code || 'CT-EPA-2025-017',
                 companyName:
                   (rec as any).empresa_executora || company?.name || 'EPA Gestão Ambiental',
-                location: proj?.location || 'Refinaria Sul — Área Industrial',
+                location:
+                  (rec as any).location || proj?.location || 'Refinaria Sul — Área Industrial',
                 reportDate: rec.report_date ? rec.report_date.slice(0, 10) : '2025-05-28',
                 weather: rec.weather || 'Ensolarado',
                 performedBy: rec.performed_by,

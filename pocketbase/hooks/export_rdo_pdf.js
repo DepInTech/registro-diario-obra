@@ -61,6 +61,9 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
 
   const rdo = $app.findRecordById('reports_rdo', id)
   const project = $app.findRecordById('projects', rdo.getString('project'))
+  // Localidade: preferir a do próprio RDO (dropdown São Luís / Alto Alegre do Pindaré);
+  // cai para a do projeto apenas se o RDO não tiver location preenchida.
+  const loc = rdo.getString('location') || project.getString('location')
   const client = $app.findRecordById('clients', project.getString('client'))
   const contract = $app.findRecordById('contracts', project.getString('contract'))
   const company = $app.findRecordById('companies', project.getString('company'))
@@ -119,7 +122,7 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
 
   const dateStr = rdo.getString('report_date') ? rdo.getString('report_date').slice(0, 10) : '—'
   const rdoNumber = rdo.getInt('number')
-  const rdoNumStr = `RDO ${String(rdoNumber).padStart(2, '0')} – ${project.getString('location') || 'Açailândia - MA'}`
+  const rdoNumStr = `RDO ${String(rdoNumber).padStart(2, '0')} – ${loc || 'Açailândia - MA'}`
   const activityTitleVal =
     rdo.getString('activity_title')?.trim() || 'Tamponamento de poços – Açailândia - MA'
 
@@ -137,7 +140,7 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
       <table class="header-meta-table">
         <tr>
           <td style="width:50%;"><b>Cliente:</b> ${client.getString('name')}</td>
-          <td style="width:50%;"><b>Local:</b> ${project.getString('location')}</td>
+          <td style="width:50%;"><b>Local:</b> ${loc}</td>
         </tr>
         <tr>
           <td><b>Contrato:</b> ${contract.getString('code')}</td>

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T13:49:11.772Z",
+  "generatedAt": "2026-12-15T14:04:12.320Z",
   "collections": [
     {
       "name": "users",
@@ -663,6 +663,12 @@
           "name": "weather",
           "type": "text",
           "required": true,
+          "system": false
+        },
+        {
+          "name": "location",
+          "type": "text",
+          "required": false,
           "system": false
         }
       ],

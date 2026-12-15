@@ -728,6 +728,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
               empresa_executora: rdo.companyName || 'EPA Gestão Ambiental',
               report_date: sanitizedReportDate,
               weather: rdo.weather || 'Sol',
+              location: rdo.location || '',
               performed_by: targetPerformedBy,
               supervised_by: targetSupervisedBy || undefined,
               activity_title: rdo.activityTitle || 'Sem título',
@@ -1006,6 +1007,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
               number: rdo.number,
               report_date: sanitizedUpdateReportDate,
               weather: rdo.weather,
+              location: rdo.location || '',
               performed_by: rdo.performedBy,
               supervised_by: rdo.supervisedBy || undefined,
               activity_title: rdo.activityTitle,
@@ -2333,7 +2335,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             clientName: local?.clientName,
             contractCode: local?.contractCode,
             companyName: record.empresa_executora || local?.companyName || 'EPA Gestão Ambiental',
-            location: local?.location,
+            location: record.location || local?.location,
             reportDate: record.report_date
               ? record.report_date.slice(0, 10)
               : local?.reportDate || '',
@@ -2945,7 +2947,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           let projectName = local?.projectName || 'Projeto EPA'
           let clientName = local?.clientName
           let contractCode = local?.contractCode
-          let location = local?.location
+          let location = record.location || local?.location
 
           if (record.project) {
             try {
@@ -2954,7 +2956,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
                 projectName = cachedProj.name || projectName
                 clientName = cachedProj.client || clientName
                 contractCode = cachedProj.contract || contractCode
-                location = cachedProj.location || location
+                location = location || cachedProj.location
               }
             } catch {
               // ignore
