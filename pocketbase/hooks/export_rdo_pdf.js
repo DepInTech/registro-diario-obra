@@ -59,7 +59,24 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
     return fileToken ? url + '?token=' + encodeURIComponent(fileToken) : url
   }
 
-  const rdo = $app.findRecordById('reports_rdo', id)
+  // Busca do RDO: 1º passo por id real; se não achar (404/no rows — caso dos
+  // RDOs antigos nº 1, 2 e 3, criados com id provisório "rdo_rdo_<timestamp>"
+  // que ficou igual ao client_token), 2º passo por client_token = id recebido
+  // na rota. Nada é alterado nos registros: apenas a busca passa a reconhecer
+  // o provisório. Se nenhum dos dois achar, responde 404 (sem PDF vazio).
+  let rdo = null
+  try {
+    rdo = $app.findRecordById('reports_rdo', id)
+  } catch (_) {
+    try {
+      rdo = $app.findFirstRecordByFilter('reports_rdo', `client_token = "${id}"`)
+    } catch (_fallback) {
+      return e.json(404, { error: 'RDO não encontrado' })
+    }
+  }
+  // Id REAL do registro (diferente do provisório recebido na rota quando o
+  // fallback acima atuou) — poços e fotos são vinculados por esse id.
+  const rdoId = rdo.id
   const project = $app.findRecordById('projects', rdo.getString('project'))
   // Localidade: preferir a do próprio RDO (dropdown São Luís / Alto Alegre do Pindaré);
   // cai para a do projeto apenas se o RDO não tiver location preenchida.
@@ -76,9 +93,10 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
     } catch (_) {}
   }
 
-  // Wells: apenas os poços cadastrados/associados ao RDO.
+  // Wells: apenas os poços cadastrados/associados ao RDO (pelo id REAL do
+  // registro, não pelo identificador provisório recebido na rota).
   // Regra: se não houver poços, a tabela não deve ser renderizada no PDF.
-  let wells = $app.findRecordsByFilter('report_wells', `report = "${id}"`, 'created')
+  let wells = $app.findRecordsByFilter('report_wells', `report = "${rdoId}"`, 'created')
   let wellsList = []
   if (wells && wells.length > 0) {
     wellsList = wells.map((w) => ({
@@ -110,7 +128,6 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
   // projeto direto do servidor — data URI, nunca URL relativa). Usa a logo
   // definitiva src/assets/logo-epa-69a19.png (anexo do usuário); o arquivo antigo
   // logo-epa-3e647.png é um rascunho e causava logo quebrada no PDF.
-  // Deploy validado nesta rodada (deploy_backend ok) — nenhum código alterado.
   let logoSrc = ''
   try {
     const logoFile = $os.readFile('src/assets/logo-epa-69a19.png')
@@ -202,8 +219,8 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
     )
   }
 
-  // Photos
-  const photos = $app.findRecordsByFilter('report_photos', `report = "${id}"`, 'order')
+  // Photos (pelo id REAL do registro, não pelo identificador provisório).
+  const photos = $app.findRecordsByFilter('report_photos', `report = "${rdoId}"`, 'order')
   let fieldPhotoHtml = ''
 
   const fieldPhotoRecord = photos.find((p) => p.getString('category') === 'field_inspection')
