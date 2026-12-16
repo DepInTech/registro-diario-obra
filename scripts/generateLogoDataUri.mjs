@@ -24,7 +24,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const ROOT = path.resolve(__dirname, '..')
-const PNG_PATH = path.join(ROOT, 'src', 'assets', 'logo-epa-69a19.png')
+const PNG_PATH = path.join(ROOT, 'src', 'assets', 'logo-epa-e1bdb.png')
 const TS_PATH = path.join(ROOT, 'src', 'lib', 'epaLogoDataUriOfficial.ts')
 const HOOK_PATH = path.join(ROOT, 'pocketbase', 'hooks', 'export_rdo_pdf.js')
 

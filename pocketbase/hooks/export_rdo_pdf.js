@@ -125,7 +125,7 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
       .join('')
 
   // Logo oficial EPA — EMBUTIDA como data URI (bytes reais do PNG oficial
-  // src/assets/logo-epa-69a19.png, injeção idempotente de
+  // src/assets/logo-epa-e1bdb.png, injeção idempotente de
   // scripts/generateLogoDataUri.mjs). $os.readFile era a origem da logo
   // quebrada: o caminho da árvore de código não existe no filesystem do
   // servidor PocketBase deployado e o catch silencioso deixava
@@ -141,7 +141,7 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
   }
   if (!logoSrc) {
     try {
-      const logoFile = $os.readFile('src/assets/logo-epa-69a19.png')
+      const logoFile = $os.readFile('src/assets/logo-epa-e1bdb.png')
       if (logoFile && logoFile.length > 0) {
         const logoBytes = new Uint8Array(logoFile)
         logoSrc = 'data:image/png;base64,' + $security.base64Encode(logoBytes)
