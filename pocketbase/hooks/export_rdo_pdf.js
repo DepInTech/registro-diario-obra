@@ -124,32 +124,154 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
       )
       .join('')
 
-  // Logo oficial EPA — EMBUTIDA como data URI (bytes reais do PNG oficial
-  // src/assets/logo-epa-e1bdb.png, injeção idempotente de
-  // scripts/generateLogoDataUri.mjs). $os.readFile era a origem da logo
-  // quebrada: o caminho da árvore de código não existe no filesystem do
-  // servidor PocketBase deployado e o catch silencioso deixava
-  // <img src="" alt="Grupo EPA">. Slot vazio (PLACEHOLDER) = build em que o
-  // script ainda não rodou — sem base64 NÃO há <img> (a alternativa
-  // "Grupo EPA" descreve; nunca um ícone de imagem quebrada).
+  // Logo oficial EPA — CADEIA DE PRIORIDADE com validação de assinatura PNG
+  // (bytes começam com iVBORw0KGgo) em cada camada. O objetivo é que o PDF do
+  // servidor NUNCA dependa de shell nem de ação manual:
+  //
+  //   a) slot EPB (base64 injetado por scripts/generateLogoDataUri.mjs);
+  //   b) bytes PERMANENTES no banco: system_settings key epa_logo_png_base64
+  //      (o hook grava aqui no bootstrap da camada c — rede usada UMA vez);
+  //   c) BOOTSTRAP AUTOMÁTICO: $http.send na URL pública estável do Supabase,
+  //      valida magic bytes do PNG, converte para base64 e SALVA no registro
+  //      da camada b;
+  //   d) $os.readFile em múltiplos caminhos candidatos (barato; pode funcionar
+  //      se o CWD do processo variar);
+  //   e) somente se TODAS falharem: <span>Grupo EPA</span> (nunca <img src="">).
   let logoSrc = ''
   const EPB = [
     'iVBORw0KGgoAAAANSUhEUg==PLACEHOLDER_EP_LOGO_69A19_BASE64_INJECTED_BY_generateLogoDataUri.mjs',
   ].join('')
-  if (EPB && !EPB.includes('PLACEHOLDER')) {
+  if (EPB && EPB.indexOf('iVBORw0KGgo') === 0 && EPB.indexOf('PLACEHOLDER') === -1) {
     logoSrc = 'data:image/png;base64,' + EPB
+    console.log('[export_rdo_pdf] logo do slot EPB (' + EPB.length + ' caracteres)')
   }
+
+  // (b) bytes permanentes gravados no banco
+  let settingRec = null
   if (!logoSrc) {
     try {
-      const logoFile = $os.readFile('src/assets/logo-epa-e1bdb.png')
-      if (logoFile && logoFile.length > 0) {
-        const logoBytes = new Uint8Array(logoFile)
-        logoSrc = 'data:image/png;base64,' + $security.base64Encode(logoBytes)
+      const rec = $app.findFirstRecordByData('system_settings', 'key', 'epa_logo_png_base64')
+      const stored = rec.getString('value')
+      if (stored && stored.indexOf('iVBORw0KGgo') === 0) {
+        logoSrc = 'data:image/png;base64,' + stored
+        console.log(
+          '[export_rdo_pdf] logo dos bytes do banco system_settings (' +
+            stored.length +
+            ' caracteres)',
+        )
       }
+      settingRec = rec
     } catch (_) {
-      logoSrc = ''
+      settingRec = null
     }
   }
+
+  // (c) bootstrap automático: busca o PNG na URL pública estável, valida os
+  // magic bytes e grava PERMANENTEMENTE no banco (rede usada uma única vez).
+  if (!logoSrc) {
+    const LOGO_URL =
+      'https://dagtlwojkqyivnjgveda.supabase.co/storage/v1/object/public/message-attachments/9fd27c13-4b57-4495-a17d-d514629fc46c/logo-epa-d80db.png'
+    try {
+      const res = $http.send({ url: LOGO_URL, method: 'GET', timeout: 30 })
+      if (res && res.statusCode === 200 && res.body && res.body.length > 8) {
+        const raw = res.body
+        const isPng =
+          raw[0] === 0x89 &&
+          raw[1] === 0x50 &&
+          raw[2] === 0x4e &&
+          raw[3] === 0x47 &&
+          raw[4] === 0x0d &&
+          raw[5] === 0x0a &&
+          raw[6] === 0x1a &&
+          raw[7] === 0x0a
+        if (isPng) {
+          const fetchedB64 = Buffer.from(raw).toString('base64')
+          if (fetchedB64 && fetchedB64.indexOf('iVBORw0KGgo') === 0) {
+            logoSrc = 'data:image/png;base64,' + fetchedB64
+            try {
+              if (settingRec) {
+                settingRec.set('value', fetchedB64)
+                $app.save(settingRec)
+                console.log(
+                  '[export_rdo_pdf] logo obtida da URL pública e gravada no banco (' +
+                    fetchedB64.length +
+                    ' caracteres)',
+                )
+              } else {
+                let col
+                try {
+                  col = $app.findCollectionByNameOrId('system_settings')
+                } catch (_noCol) {
+                  col = null
+                }
+                if (col) {
+                  const newRec = new Record(col)
+                  newRec.set('key', 'epa_logo_png_base64')
+                  newRec.set(
+                    'description',
+                    'Bytes base64 do PNG oficial da logo do Grupo EPA (bootstrap automático do hook export_rdo_pdf na 1ª exportação)',
+                  )
+                  newRec.set('value', fetchedB64)
+                  $app.save(newRec)
+                  settingRec = newRec
+                  console.log(
+                    '[export_rdo_pdf] logo obtida da URL pública e registro criado no banco (' +
+                      fetchedB64.length +
+                      ' caracteres)',
+                  )
+                }
+              }
+            } catch (saveErr) {
+              console.warn(
+                '[export_rdo_pdf] logo obtida da rede mas FALHOU ao gravar no banco (todas as exportações refarão o fetch): ' +
+                  saveErr,
+              )
+            }
+          } else {
+            console.warn(
+              '[export_rdo_pdf] bytes da URL pública não têm assinatura PNG em base64 — ignorados',
+            )
+          }
+        } else {
+          console.warn(
+            '[export_rdo_pdf] resposta da URL pública não é PNG (magic bytes inválidos) — ignorada',
+          )
+        }
+      } else {
+        console.warn(
+          '[export_rdo_pdf] fetch da logo na URL pública falhou (status ' +
+            (res ? res.statusCode : 'n/d') +
+            ')',
+        )
+      }
+    } catch (fetchErr) {
+      console.warn('[export_rdo_pdf] erro ao buscar logo na URL pública: ' + fetchErr)
+    }
+  }
+
+  // (d) $os.readFile em múltiplos caminhos candidatos
+  if (!logoSrc) {
+    const logoCandidates = [
+      'src/assets/logo-epa-69a19.png',
+      'src/assets/logo-epa-e1bdb.png',
+      'pocketbase/../src/assets/logo-epa-69a19.png',
+      '../src/assets/logo-epa-69a19.png',
+    ]
+    for (let ci = 0; ci < logoCandidates.length && !logoSrc; ci++) {
+      try {
+        const logoFile = $os.readFile(logoCandidates[ci])
+        if (logoFile && logoFile.length > 0) {
+          const logoBytes = new Uint8Array(logoFile)
+          const fileB64 = $security.base64Encode(logoBytes)
+          if (fileB64 && fileB64.indexOf('iVBORw0KGgo') === 0) {
+            logoSrc = 'data:image/png;base64,' + fileB64
+            console.log('[export_rdo_pdf] logo lida do filesystem (' + logoCandidates[ci] + ')')
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
   if (!logoSrc) {
     console.warn(
       '[export_rdo_pdf] sem logo embutida nem asset no servidor — cabeçalho sai sem <img>',
