@@ -124,18 +124,37 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
       )
       .join('')
 
-  // Logo oficial EPA (mesma técnica do hook export_field_excel.js: lê o asset do
-  // projeto direto do servidor — data URI, nunca URL relativa). Usa a logo
-  // definitiva src/assets/logo-epa-69a19.png (anexo do usuário); o arquivo antigo
-  // logo-epa-3e647.png é um rascunho e causava logo quebrada no PDF.
+  // Logo oficial EPA — EMBUTIDA como data URI (bytes reais do PNG oficial
+  // src/assets/logo-epa-69a19.png, injeção idempotente de
+  // scripts/generateLogoDataUri.mjs). $os.readFile era a origem da logo
+  // quebrada: o caminho da árvore de código não existe no filesystem do
+  // servidor PocketBase deployado e o catch silencioso deixava
+  // <img src="" alt="Grupo EPA">. Slot vazio (PLACEHOLDER) = build em que o
+  // script ainda não rodou — sem base64 NÃO há <img> (a alternativa
+  // "Grupo EPA" descreve; nunca um ícone de imagem quebrada).
   let logoSrc = ''
-  try {
-    const logoFile = $os.readFile('src/assets/logo-epa-69a19.png')
-    if (logoFile && logoFile.length > 0) {
-      const logoBytes = new Uint8Array(logoFile)
-      logoSrc = 'data:image/png;base64,' + $security.base64Encode(logoBytes)
+  const EPB = [
+    'iVBORw0KGgoAAAANSUhEUg==PLACEHOLDER_EP_LOGO_69A19_BASE64_INJECTED_BY_generateLogoDataUri.mjs',
+  ].join('')
+  if (EPB && !EPB.includes('PLACEHOLDER')) {
+    logoSrc = 'data:image/png;base64,' + EPB
+  }
+  if (!logoSrc) {
+    try {
+      const logoFile = $os.readFile('src/assets/logo-epa-69a19.png')
+      if (logoFile && logoFile.length > 0) {
+        const logoBytes = new Uint8Array(logoFile)
+        logoSrc = 'data:image/png;base64,' + $security.base64Encode(logoBytes)
+      }
+    } catch (_) {
+      logoSrc = ''
     }
-  } catch (_) {}
+  }
+  if (!logoSrc) {
+    console.warn(
+      '[export_rdo_pdf] sem logo embutida nem asset no servidor — cabeçalho sai sem <img>',
+    )
+  }
 
   const dateStr = rdo.getString('report_date') ? rdo.getString('report_date').slice(0, 10) : '—'
   const rdoNumber = rdo.getInt('number')
@@ -148,7 +167,11 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
     <div class="rdo-page-header">
       <div class="logo-title-box">
         <div class="logo-cell">
-          <img src="${logoSrc}" class="epa-logo-img" alt="Grupo EPA" />
+          ${
+            logoSrc
+              ? `<img src="${logoSrc}" class="epa-logo-img" alt="Grupo EPA" />`
+              : '<span class="epa-logo-fallback">Grupo EPA</span>'
+          }
         </div>
         <div class="title-cell">
           Relatório Diário de Acompanhamento de Obras
@@ -354,6 +377,11 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
         max-width: 155px;
         object-fit: contain;
         display: block;
+      }
+      .epa-logo-fallback {
+        font-size: 13px;
+        font-weight: bold;
+        color: #000000;
       }
       .title-cell {
         flex: 1;
