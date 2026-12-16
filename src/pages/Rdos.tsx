@@ -3851,9 +3851,30 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
   const popup = window.open('', '_blank')
   if (!popup) return
 
-  // Logo carregada como asset (import do Vite) — URL absoluta funciona no popup
-  // about:blank (mesma origem), sem depender de base64 manual.
-  const logoSrc = new URL(epaLogoAssetUrl, window.location.origin).href
+  // Logo INCORPORADA como data URI antes de montar o HTML. Nos RDOs antigos
+  // (exportados sempre pelo gerador local, pois o servidor não encontra o id
+  // provisório) a logo era a única imagem do documento sem garância de
+  // carregamento dentro do popup about:blank: se o fetch do asset falhava no
+  // contexto de impressão, o onerror liberava a espera e o print saía sem a
+  // logo. Como data URI ela não depende de rede no contexto de impressão —
+  // mesmo mecanismo já usado pelo hook export_rdo_pdf.js no servidor.
+  // Em caso de falha na conversão, mantém a URL absoluta do asset.
+  const logoAssetUrl = new URL(epaLogoAssetUrl, window.location.origin).href
+  let logoSrc = logoAssetUrl
+  try {
+    const logoRes = await fetch(logoAssetUrl, { cache: 'force-cache' })
+    if (logoRes.ok) {
+      const logoBlob = await logoRes.blob()
+      logoSrc = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result))
+        reader.onerror = () => reject(reader.error)
+        reader.readAsDataURL(logoBlob)
+      })
+    }
+  } catch (_) {
+    // fallback: URL absoluta do asset (comportamento anterior)
+  }
 
   // Lista de poços: cadastrados no relatório. Se não houver nenhum poço, a tabela não deve aparecer no PDF.
   const wellsList = report.wells && report.wells.length > 0 ? report.wells : []
