@@ -47,7 +47,7 @@ import { useAuth } from '@/context/AuthContext'
 import { useTheme } from '@/context/ThemeContext'
 import { useSync } from '@/context/SyncContext'
 import { cn } from '@/lib/utils'
-import logoEpa from '@/assets/logo-epa-3e647.png'
+import logoEpa from '@/assets/logo-epa-69a19.png'
 
 function formatSyncTime(date: Date | null): string {
   if (!date) return 'Não sincronizado'
