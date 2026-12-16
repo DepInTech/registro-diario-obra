@@ -3810,6 +3810,32 @@ function pbPhotoFileUrl(photoId: string | undefined, filename: string | undefine
 }
 
 /**
+ * Baixa uma imagem da origem correta (pbAbsoluteFileOrigin) e converte para
+ * data URI (fetch + blob + FileReader) ANTES de montar o HTML de impressão.
+ * Motivo: o host do frontend é estático (*.goskip.app) e o popup de impressão
+ * roda em about:blank — /api/files/ não existe nele, então <img src> por URL
+ * sai quebrado no PDF. Data URI no HTML é incorporada e independe de rede.
+ * Falha (offline/rascunho sem arquivo): resolve '' — célula vazia com legenda.
+ */
+async function fetchAsDataUri(url: string | undefined): Promise<string> {
+  if (!url) return ''
+  if (url.startsWith('data:')) return url
+  try {
+    const res = await fetch(url, { mode: 'cors' })
+    if (!res.ok) return ''
+    const blob = await res.blob()
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || ''))
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(blob)
+    })
+  } catch (_) {
+    return ''
+  }
+}
+
+/**
  * Espera REAL do carregamento das <img> do popup antes do print: Promise.all
  * sobre cada imagem (decode() com fallback onload/onerror). Imagens quebradas
  * contam como concluídas — o print sai em vez de travar para sempre.
@@ -3860,6 +3886,13 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
   // bundle, ela não depende de rede — mesmo mecanismo já usado pelo hook
   // export_rdo_pdf.js no servidor.
   const logoSrc = epaLogoDataUri
+  // Guarda de regressão: a logo DEVE ser data URI de build (Vite ?inline) —
+  // qualquer outra coisa (URL/relativa) quebra no popup about:blank.
+  if (!logoSrc.startsWith('data:')) {
+    console.warn(
+      '[RDO PDF] logoSrc não é data URI — inline do Vite pode ter regredido (epaLogoDataUri.ts)',
+    )
+  }
 
   // Lista de poços: cadastrados no relatório. Se não houver nenhum poço, a tabela não deve aparecer no PDF.
   const wellsList = report.wells && report.wells.length > 0 ? report.wells : []
@@ -3898,15 +3931,16 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
   // Field/Inspection Photo HTML for Section 2 (exact official EPA PDF model: centered caption on top, centered full-width image below)
   let fieldPhotoHtml = ''
   if (report.fieldPhoto && (report.fieldPhoto.dataUrl || report.fieldPhoto.image)) {
-    // Popup about:blank não resolve URL relativa: origem sempre absoluta.
-    const absoluteOrigin = window.location.origin
-    const fieldSrc =
+    // Origem SEMPRE pbAbsoluteFileOrigin (a mesma da tela) — nunca
+    // window.location.origin, que aponta para o host estático onde
+    // /api/files/ não existe. A foto é baixada e INCORPORADA como data URI
+    // antes do HTML (fetchAsDataUri): '' em falha = célula vazia com legenda.
+    const fieldSrc = await fetchAsDataUri(
       report.fieldPhoto.dataUrl ||
-      (report.fieldPhoto.image?.startsWith('http')
-        ? report.fieldPhoto.image
-        : report.fieldPhoto.image
-          ? `${absoluteOrigin}/api/files/report_photos/${report.fieldPhoto.id}/${report.fieldPhoto.image}`
-          : '')
+        (report.fieldPhoto.image?.startsWith('http')
+          ? report.fieldPhoto.image
+          : pbPhotoFileUrl(report.fieldPhoto.id, report.fieldPhoto.image)),
+    )
     const fieldCaption =
       report.fieldPhoto.caption || 'Figura 01 – Mapa de localização da área de interesse.'
 
@@ -4003,17 +4037,19 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
   // cada célula com a imagem proporcional (sem corte/distorção) e a própria legenda
   const photoPagesHtml: string[] = []
   if (report.photos && report.photos.length > 0) {
-    // Popup about:blank não resolve URL relativa: origem sempre absoluta.
-    // Sem arquivo (rascunho ainda não sincronizado): célula vazia com legenda —
-    // nunca placeholder externo.
-    const absoluteOrigin = window.location.origin
-    const photoSrcOf = (p: (typeof report.photos)[number]) =>
-      p.dataUrl ||
-      (p.image?.startsWith('http')
-        ? p.image
-        : p.image
-          ? `${absoluteOrigin}/api/files/report_photos/${p.id}/${p.image}`
-          : '')
+    // Origem SEMPRE pbAbsoluteFileOrigin + INCORPORAÇÃO: todas as fotos são
+    // baixadas (da origem do PocketBase) e viram data URI ANTES do HTML ser
+    // escrito (Promise.all). Falha (offline/rascunho sem arquivo) => '' —
+    // célula vazia com a legenda, nunca placeholder externo nem URL relativa.
+    // Rascunho com dataUrl local continua usando o dataUrl direto.
+    const gridDataUris = await Promise.all(
+      report.photos.map((p) =>
+        fetchAsDataUri(
+          p.dataUrl || (p.image?.startsWith('http') ? p.image : pbPhotoFileUrl(p.id, p.image)),
+        ),
+      ),
+    )
+    const photoSrcOf = (photoIndex: number) => gridDataUris[photoIndex] || ''
 
     for (let pageStart = 0; pageStart < report.photos.length; pageStart += 4) {
       const pagePhotos = report.photos.slice(pageStart, pageStart + 4)
@@ -4021,7 +4057,7 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
         .map((p, cellIdx) => {
           const photoNum = pageStart + cellIdx + 1
           const caption = `Foto ${String(photoNum).padStart(2, '0')} – ${p.caption || 'Registro fotográfico de campo'}`
-          const src = photoSrcOf(p)
+          const src = photoSrcOf(pageStart + cellIdx)
           return `
               <div class="photo-cell">
                 <div class="photo-cell-img">
