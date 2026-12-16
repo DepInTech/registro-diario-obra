@@ -58,7 +58,7 @@ import { type Status } from '@/data/epa'
 // para a TELA e para a IMPRESSÃO local. O antigo módulo base64 manual
 // (src/components/epaLogoBase64.ts) foi descartado aqui: dados corrompidos
 // deixavam a logo quebrada no PDF/impressão.
-import epaLogoAssetUrl from '@/assets/logo-epa-69a19.png'
+import epaLogoDataUri from '@/lib/epaLogoDataUri'
 import { CorrectionHistorySection } from '@/components/CorrectionHistorySection'
 import {
   RDO_RETURN_OPTIONS,
@@ -3851,30 +3851,15 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
   const popup = window.open('', '_blank')
   if (!popup) return
 
-  // Logo INCORPORADA como data URI antes de montar o HTML. Nos RDOs antigos
-  // (exportados sempre pelo gerador local, pois o servidor não encontra o id
-  // provisório) a logo era a única imagem do documento sem garância de
-  // carregamento dentro do popup about:blank: se o fetch do asset falhava no
-  // contexto de impressão, o onerror liberava a espera e o print saía sem a
-  // logo. Como data URI ela não depende de rede no contexto de impressão —
-  // mesmo mecanismo já usado pelo hook export_rdo_pdf.js no servidor.
-  // Em caso de falha na conversão, mantém a URL absoluta do asset.
-  const logoAssetUrl = new URL(epaLogoAssetUrl, window.location.origin).href
-  let logoSrc = logoAssetUrl
-  try {
-    const logoRes = await fetch(logoAssetUrl, { cache: 'force-cache' })
-    if (logoRes.ok) {
-      const logoBlob = await logoRes.blob()
-      logoSrc = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(String(reader.result))
-        reader.onerror = () => reject(reader.error)
-        reader.readAsDataURL(logoBlob)
-      })
-    }
-  } catch (_) {
-    // fallback: URL absoluta do asset (comportamento anterior)
-  }
+  // Logo INCORPORADA como data URI gerado em build time (Vite ?inline):
+  // nenhum fetch no momento da exportação. Nos RDOs antigos (exportados
+  // sempre pelo gerador local, pois o servidor não encontra o id provisório)
+  // a logo era a única imagem do documento dependente de rede no contexto de
+  // impressão — o fetch do asset podia falhar (tablet offline em campo) e o
+  // print saía sem a logo (alt "Grupo EPA"). Como data URI embutida no
+  // bundle, ela não depende de rede — mesmo mecanismo já usado pelo hook
+  // export_rdo_pdf.js no servidor.
+  const logoSrc = epaLogoDataUri
 
   // Lista de poços: cadastrados no relatório. Se não houver nenhum poço, a tabela não deve aparecer no PDF.
   const wellsList = report.wells && report.wells.length > 0 ? report.wells : []
