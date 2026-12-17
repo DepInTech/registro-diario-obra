@@ -175,7 +175,9 @@ export function FieldSpreadsheets({ query }: { query: string }) {
   const { toast } = useToast()
   const { isSyncing: isGlobalSyncing, retrySyncItem } = useSync()
 
-  const loadSheets = async (options?: { silent?: boolean }) => {
+  const loadSheetsInFlightRef = useRef<Promise<void> | null>(null)
+
+  const loadSheetsInner = async (options?: { silent?: boolean }) => {
     if (!options?.silent) {
       setLoading(true)
     }
@@ -362,6 +364,30 @@ export function FieldSpreadsheets({ query }: { query: string }) {
     } finally {
       if (!options?.silent) {
         setLoading(false)
+      }
+    }
+  }
+
+  // v0.0.305: dedup de cargas concorrentes de loadSheets.
+  // As chamadas abaixo (SYNC_BROADCAST_EVENT + REALTIME_RECORD_UPDATE + inicial)
+  // disparam getFullList concorrentes na MESMA URL; com pb.autoCancellation(true)
+  // cada nova chamada abortava a anterior no meio da resposta ("broken pipe" nos
+  // logs do servidor) e o catch deixava a lista com o conteúdo do IndexedDB —
+  // vazio no desktop do Admin, enquanto o técnico (tablet) via o cache local.
+  // Uma única carga por vez elimina o auto-cancelamento; chamadas sobrepostas
+  // aguardam a carga em andamento em vez de abortá-la.
+  const loadSheets = async (options?: { silent?: boolean }) => {
+    if (loadSheetsInFlightRef.current) {
+      await loadSheetsInFlightRef.current
+      return
+    }
+    const inFlight = loadSheetsInner(options)
+    loadSheetsInFlightRef.current = inFlight
+    try {
+      await inFlight
+    } finally {
+      if (loadSheetsInFlightRef.current === inFlight) {
+        loadSheetsInFlightRef.current = null
       }
     }
   }
