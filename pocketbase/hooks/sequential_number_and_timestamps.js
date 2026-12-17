@@ -190,6 +190,14 @@ onRecordUpdateRequest(
             } else if (curStatus === 'returned') {
               e.record.set('returned_at', nowIso)
             }
+
+            // Saindo de 'submitted' para 'draft' (transição de Admin): limpa submitted_at
+            // para o registro não ficar com a contradição "Enviado para aprovação" +
+            // "Rascunho" (submitted_at preenchido com status draft). Numeração
+            // sequencial e approved_at/returned_at permanecem intocados.
+            if (prevStatus === 'submitted' && curStatus === 'draft') {
+              e.record.set('submitted_at', '')
+            }
           } catch (statusSetErr) {
             console.warn('Aviso: falha ao gravar timestamp de status no update:', statusSetErr)
           }

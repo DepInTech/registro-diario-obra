@@ -2337,12 +2337,20 @@ function FieldFullEditor({
     // (a permissão já permite ao Técnico editar rascunhos 'draft' e devoluções 'returned', sem sujar o histórico com devolução).
     // O status 'returned' ocorre EXCLUSIVAMENTE quando já estava 'submitted' e o Admin clica expressamente em "Devolver para correção".
     // Para o Técnico enviando para aprovação, targetStatus é 'submitted'.
+    //
+    // CORREÇÃO (rebaixamento silencioso): o downgrade submitted→draft só é válido no fluxo
+    // de ATRIBUIÇÃO — quando o status ATUAL da planilha ainda é 'draft' (Admin cria/libera
+    // a ficha base para o Técnico preencher). Se a planilha já está 'submitted'
+    // (aguardando aprovação), 'approved' ou 'returned' no servidor, o Admin salvando dados
+    // NÃO muda o status: mantém o atual. A mudança de status do Admin continua sendo
+    // EXCLUSIVAMENTE pelos botões "Aprovar Planilha" / "Devolver" (handleAdminStatusChange).
+    const sheetStatus = formData.status as Status
     const effectiveStatus: Status =
       targetStatus === 'submitted'
-        ? isAdmin
+        ? isAdmin && sheetStatus === 'draft'
           ? 'draft'
           : 'submitted'
-        : targetStatus || formData.status
+        : targetStatus || sheetStatus
 
     // Rastreamento de alterações pós-devolução pelo Técnico
     let updatedHistory = formData.change_history ? [...formData.change_history] : []
@@ -2632,7 +2640,7 @@ function FieldFullEditor({
       // CORREÇÃO 1: feedback fiel ao resultado real da gravação direta.
       const directDesc =
         targetStatus === 'submitted'
-          ? isAdmin
+          ? isAdmin && sheetStatus === 'draft'
             ? 'Planilha atribuída e liberada para preenchimento do Técnico.'
             : 'A planilha foi enviada para validação e aprovação do Administrador.'
           : directSaveResult === 'synced'
@@ -2644,7 +2652,7 @@ function FieldFullEditor({
         toast({
           title:
             targetStatus === 'submitted'
-              ? isAdmin
+              ? isAdmin && sheetStatus === 'draft'
                 ? 'Planilha disponibilizada ao Técnico'
                 : 'Planilha enviada para aprovação'
               : 'Planilha salva com sucesso',
@@ -2968,14 +2976,20 @@ function FieldFullEditor({
                 )}
                 Salvar Rascunho
               </Button>
-              <Button
-                onClick={() => saveSheet('submitted')}
-                disabled={isSaving}
-                className="min-h-[44px] bg-blue-600 text-white hover:bg-blue-700 text-xs font-semibold shadow-sm"
-              >
-                <Send className="mr-1.5 h-4 w-4" />
-                {isAdmin ? 'Enviar para o Técnico' : 'Enviar para aprovação'}
-              </Button>
+              {/* CORREÇÃO (rebaixamento silencioso): "Enviar para o Técnico" é exclusivo do
+                  fluxo de atribuição (status 'draft'). Num estado 'submitted' ele fica oculto —
+                  era a porta do rebaixamento submitted→draft pelo Admin. Aprovar/Devolver
+                  seguem nos botões exclusivos abaixo. */}
+              {!isAdmin && (
+                <Button
+                  onClick={() => saveSheet('submitted')}
+                  disabled={isSaving}
+                  className="min-h-[44px] bg-blue-600 text-white hover:bg-blue-700 text-xs font-semibold shadow-sm"
+                >
+                  <Send className="mr-1.5 h-4 w-4" />
+                  Enviar para aprovação
+                </Button>
+              )}
             </>
           )}
 
@@ -4730,14 +4744,19 @@ function FieldFullEditor({
                 )}
                 Salvar Rascunho
               </Button>
-              <Button
-                onClick={() => saveSheet('submitted')}
-                disabled={isSaving}
-                className="min-h-[44px] bg-blue-600 text-white hover:bg-blue-700 flex-1 sm:flex-none text-xs font-semibold shadow-sm"
-              >
-                <Send className="mr-1.5 h-4 w-4" />
-                {isAdmin ? 'Enviar para o Técnico' : 'Enviar para aprovação'}
-              </Button>
+              {/* CORREÇÃO (rebaixamento silencioso): "Enviar para o Técnico" só existe no
+                  fluxo de atribuição (status 'draft'). Em 'submitted' o Admin tem apenas
+                  Aprovar/Devolver — ocultamos o botão para não rebaixar o status. */}
+              {!isAdmin && (
+                <Button
+                  onClick={() => saveSheet('submitted')}
+                  disabled={isSaving}
+                  className="min-h-[44px] bg-blue-600 text-white hover:bg-blue-700 flex-1 sm:flex-none text-xs font-semibold shadow-sm"
+                >
+                  <Send className="mr-1.5 h-4 w-4" />
+                  Enviar para aprovação
+                </Button>
+              )}
             </>
           )}
         </div>
