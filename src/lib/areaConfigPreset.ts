@@ -623,6 +623,11 @@ export function useAreaConfigPreset(params: {
           .map((s) => s.description)
           .filter((d) => d.trim() !== '')
           .join(' | '),
+        // Revisão: com UMA área selecionada, a revisão é exatamente a dela
+        // (cada área tem a sua — nunca uma revisão única para todas). Com
+        // várias, usa a primeira que a tenha preenchida.
+        revisionNumber: snaps.map((s) => s.revisionNumber).find((r) => r.trim() !== '') || '',
+        revisionDate: snaps.map((s) => s.revisionDate).find((d) => d.trim() !== '') || '',
         presetFields: merged,
         loadedAt: new Date().toISOString(),
       }

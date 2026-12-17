@@ -77,7 +77,10 @@ export function buildAreaRevisionHeading(
   revDate: string | null | undefined,
 ): string {
   const parts: string[] = [(areaName || '').trim()]
-  const rev = (revNumber || '').trim()
+  let rev = (revNumber || '').trim()
+  // Aceita tanto "03" quanto "REV 03" (Admin pode gravar em qualquer forma na
+  // configuração): o rótulo "REV" é normalizado aqui — nunca duplicado.
+  rev = rev.replace(/^rev\.?\s*/i, '').trim()
   if (rev) parts.push(`REV ${rev}`)
   const date = (revDate || '').trim()
   if (date) parts.push(date)

@@ -58,6 +58,7 @@ import { authHeaders, exportUrl, updateFieldStatus } from '@/services/workspace'
 import { cn } from '@/lib/utils'
 import pb from '@/lib/pocketbase/client'
 import { useAreaConfigPreset } from '@/lib/areaConfigPreset'
+import { buildAreaRevisionHeading } from '@/lib/areaSheetTemplates'
 import { parseAdminSnapshot, isValidPocketBaseId } from '@/lib/payloadSanitizer'
 import {
   FIELD_SHEET_RETURN_GROUPS,
@@ -3178,11 +3179,33 @@ function FieldFullEditor({
           <div className="flex items-center gap-3">
             <img src={logoEpa} alt="EPA" className="h-12 w-auto object-contain" />
           </div>
-          <div className="text-left md:text-right">
+          <div className="text-left md:text-center">
             <h1 className="text-base md:text-lg font-extrabold tracking-wide text-slate-900 dark:text-white">
               Controle Operacional Diário de Remediação
             </h1>
           </div>
+          {/* Identificação da revisão da ÁREA ATIVA (padrão visual do In-Situ).
+              Vinculada à configuração da área selecionada: trocar de área troca a
+              revisão junto com o modelo (cada área tem a sua — nunca uma única
+              para todas). Exibida SOMENTE quando a área tem revisão preenchida:
+              planilhas antigas sem revisão (ou sem configuração de área) não
+              mostram o bloco e mantêm seu snapshot intacto (v0.0.232/237). */}
+          {(areaConfigSnapshot?.revisionNumber || areaConfigSnapshot?.revisionDate) && (
+            <div className="w-full md:w-auto flex justify-center md:justify-end">
+              <div className="bg-[#eaf6d8] dark:bg-lime-950/60 text-[#557924] dark:text-lime-300 border border-[#cbe5a3] dark:border-lime-800 px-3 py-1.5 rounded text-center text-[11px] font-bold leading-tight shadow-xs">
+                <div className="tracking-wide uppercase">
+                  {buildAreaRevisionHeading(
+                    areaConfigSnapshot?.areaName,
+                    areaConfigSnapshot?.revisionNumber,
+                    areaConfigSnapshot?.revisionDate,
+                  )}
+                </div>
+                <div className="mt-0.5 text-[9px] font-semibold uppercase opacity-80">
+                  Revisão da configuração da área
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
