@@ -29,6 +29,10 @@ export interface AreaConfigSnapshot {
   areaName: string
   contractNumber: string
   description: string
+  /** Revisão da área (coluna revision_number de area_configs; ex.: "REV 03") */
+  revisionNumber: string
+  /** Data da revisão da área (coluna revision_date de area_configs; DD/MM/AAAA) */
+  revisionDate: string
   presetFields: PresetFields
   loadedAt: string
 }
@@ -75,6 +79,8 @@ export function parseAreaConfigSnapshot(raw: unknown): AreaConfigSnapshot | null
     areaName: String(o.areaName),
     contractNumber: String(o.contractNumber || ''),
     description: String(o.description || ''),
+    revisionNumber: String(o.revisionNumber || ''),
+    revisionDate: String(o.revisionDate || ''),
     presetFields: parsePresetFields(o.presetFields),
     loadedAt: String(o.loadedAt || ''),
   }
@@ -128,6 +134,8 @@ export async function fetchAreaConfigByArea(
       areaName: rec.area_name || name,
       contractNumber: rec.contract_number || '',
       description: rec.description || '',
+      revisionNumber: String(rec.revision_number || ''),
+      revisionDate: String(rec.revision_date || ''),
       presetFields: parsePresetFields(rec.preset_fields),
       loadedAt: new Date().toISOString(),
     }

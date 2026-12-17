@@ -40,6 +40,10 @@ export interface AreaConfigRecord {
   area_name: string
   contract_number: string
   description: string
+  /** Número da revisão da área (ex.: "REV 03") — vazio quando não registrada */
+  revision_number?: string
+  /** Data da revisão da área (DD/MM/AAAA) — vazio quando não registrada */
+  revision_date?: string
   preset_fields: PresetFields | null
   active: boolean
   config_version: number

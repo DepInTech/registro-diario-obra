@@ -42,6 +42,10 @@ type ConfigForm = {
   description: string
   active: boolean
   config_version: number
+  /** Número da revisão da área (ex.: "REV 03") — coluna revision_number */
+  revision_number: string
+  /** Data da revisão da área (DD/MM/AAAA) — coluna revision_date */
+  revision_date: string
   preset_fields: PresetFields
 }
 
@@ -52,6 +56,8 @@ const emptyForm = (): ConfigForm => ({
   description: '',
   active: true,
   config_version: 0,
+  revision_number: '',
+  revision_date: '',
   preset_fields: {},
 })
 
@@ -86,6 +92,14 @@ type AreaConfigDraft = {
   /** 2ª via da digitação (write-through): chaves PLANAS no formato do preset */
   flatPreset?: FlatPresetPatch
   savedAt: number
+}
+
+/** Máscara DD/MM/AAAA com barras automáticas (mesma regra das datas da planilha) */
+function applyBrDateMask(value: string): string {
+  const digits = (value || '').replace(/\D/g, '').slice(0, 8)
+  if (digits.length <= 2) return digits
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
 }
 
 function readDrafts(): Record<string, AreaConfigDraft> {
@@ -276,6 +290,8 @@ export default function AreaConfigs() {
       description: rec.description || '',
       active: rec.active !== false,
       config_version: rec.config_version || 0,
+      revision_number: String(rec.revision_number || ''),
+      revision_date: String(rec.revision_date || ''),
       preset_fields:
         rec.preset_fields && typeof rec.preset_fields === 'object' ? { ...rec.preset_fields } : {},
     }
@@ -446,6 +462,8 @@ export default function AreaConfigs() {
         contract_number: (editing.contract_number || '').trim(),
         description: (editing.description || '').trim(),
         active: editing.active,
+        revision_number: (editing.revision_number || '').trim(),
+        revision_date: (editing.revision_date || '').trim(),
         preset_fields: presetOut,
       }
       // EVIDÊNCIA DO ROUND-TRIP: após o save bem-sucedido, comparamos o que a
@@ -603,6 +621,13 @@ export default function AreaConfigs() {
                         <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                           {rec.contract_number || 'Sem contrato informado'}
                         </p>
+                        {(rec.revision_number || rec.revision_date) && (
+                          <p className="mt-0.5 truncate text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            {[String(rec.revision_number || ''), String(rec.revision_date || '')]
+                              .filter(Boolean)
+                              .join(' — ')}
+                          </p>
+                        )}
                       </div>
                       <Badge
                         variant="outline"
@@ -774,6 +799,37 @@ export default function AreaConfigs() {
                 placeholder='Ex.: "Monitoramento ambiental"'
                 value={editing.description}
                 onChange={(e) => setField('description', e.target.value)}
+              />
+            </div>
+            {/* Revisão da área: impressa no cabeçalho da Planilha de Campo
+                ("NOME DA ÁREA — REV n — data", padrão visual do In-Situ). */}
+            <div>
+              <label className="epa-label" htmlFor="area-revision-number">
+                NÚMERO DA REVISÃO
+              </label>
+              <Input
+                id="area-revision-number"
+                className="mt-1"
+                placeholder='Ex.: "REV 03"'
+                value={editing.revision_number}
+                onChange={(e) => setField('revision_number', e.target.value)}
+              />
+              <p className="mt-1 text-[10px] text-slate-400">
+                Impresso no topo da Planilha de Campo desta área (deixe vazio para não imprimir).
+              </p>
+            </div>
+            <div>
+              <label className="epa-label" htmlFor="area-revision-date">
+                DATA DA REVISÃO
+              </label>
+              <Input
+                id="area-revision-date"
+                className="mt-1"
+                inputMode="numeric"
+                placeholder="DD/MM/AAAA"
+                maxLength={10}
+                value={editing.revision_date}
+                onChange={(e) => setField('revision_date', applyBrDateMask(e.target.value))}
               />
             </div>
           </div>
