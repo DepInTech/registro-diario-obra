@@ -81,3 +81,22 @@ export const statusLabel: Record<Status, string> = {
   approved: 'Aprovado',
   returned: 'Devolvida para correção',
 }
+
+/**
+ * Rótulo do chip de status conforme a situação REAL do envio: enquanto a
+ * sincronização não confirmou o registro no servidor (pending_create /
+ * pending_update / failed), o envio NÃO é fato consumado — o chip avisa
+ * "aguardando confirmação do servidor" em vez de afirmar que foi enviado.
+ */
+export function statusLabelForSync(
+  status: Status,
+  syncStatus: 'pending_create' | 'pending_update' | 'failed' | 'conflict' | 'synced' | undefined,
+): string {
+  if (
+    status === 'submitted' &&
+    (syncStatus === 'pending_create' || syncStatus === 'pending_update' || syncStatus === 'failed')
+  ) {
+    return 'Enviado — aguardando confirmação do servidor'
+  }
+  return statusLabel[status]
+}

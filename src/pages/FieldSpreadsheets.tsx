@@ -66,7 +66,7 @@ import {
   isRecordFieldAuthorized,
 } from '@/lib/returnFields'
 import { directSaveSheetToServer, type DirectSaveResult } from '@/services/directSheetSave'
-import { type Status } from '@/data/epa'
+import { type Status, statusLabelForSync } from '@/data/epa'
 import {
   parseHydrometerValue,
   normalizeWellKey,
@@ -1238,7 +1238,10 @@ export function FieldSpreadsheets({ query }: { query: string }) {
                       <FileSpreadsheet className="h-5 w-5" />
                     </div>
                     <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                      <StatusBadge status={sheet.status} />
+                      <StatusBadge
+                        status={sheet.status}
+                        label={statusLabelForSync(sheet.status, sheet.syncStatus)}
+                      />
                       <SheetSyncBadge
                         syncStatus={sheet.syncStatus}
                         isGlobalSyncing={isGlobalSyncing}
@@ -2896,7 +2899,10 @@ function FieldFullEditor({
                 : 'Planilha de Campo'}
               {formData.date ? ` · ${formData.date}` : ''}
             </h2>
-            <StatusBadge status={formData.status} />
+            <StatusBadge
+              status={formData.status}
+              label={statusLabelForSync(formData.status, formData.syncStatus)}
+            />
             <SheetSyncBadge
               syncStatus={formData.syncStatus}
               isGlobalSyncing={isOnline && formData.syncStatus === 'pending_update'}

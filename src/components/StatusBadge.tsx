@@ -26,7 +26,15 @@ const config = {
   },
 }
 
-export function StatusBadge({ status, compact = false }: { status: Status; compact?: boolean }) {
+interface StatusBadgeProps {
+  status: Status
+  /** Rótulo alternativo (ex.: "Enviado — aguardando confirmação do servidor") que
+   *  preserva o estilo/ícone do status, sem mudar a classificação visual. */
+  label?: string
+  compact?: boolean
+}
+
+export function StatusBadge({ status, label, compact = false }: StatusBadgeProps) {
   const item = config[status]
   const Icon = item.icon
   return (
@@ -37,7 +45,7 @@ export function StatusBadge({ status, compact = false }: { status: Status; compa
       )}
     >
       <Icon className="h-3.5 w-3.5" />
-      {compact ? statusLabel[status].slice(0, 5) : statusLabel[status]}
+      {label ? label : compact ? statusLabel[status].slice(0, 5) : statusLabel[status]}
     </span>
   )
 }

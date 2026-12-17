@@ -321,19 +321,37 @@ export async function directSaveSheetToServer(
         ' (o registro segue na fila e será reenviado)'
       item.syncAttempts = (item.syncAttempts || 0) + 1
     } else if (status === 401 || status === 403) {
-      // Falha de sessão/autorização após o retry — orientar o usuário a relogar.
-      item.syncError =
-        'Não foi possível confirmar no servidor (falha de sessão/autorização). Faça login novamente se persistir.'
+      // 403 vindo de técnico geralmente NÃO é sessão: a regra da API exige o técnico
+      // em project.assigned_users (ou assigned_technicians da planilha). Mensagem
+      // acionável em vez da genérica — sem alterar o fluxo de fila/retry.
+      const isAuthRecord = (pb.authStore.model as any)?.id === item.operator
+      const notAssigned =
+        status === 403 &&
+        (pb.authStore.model as any)?.role !== 'admin' &&
+        (isAuthRecord || !item.operator)
+      item.syncError = notAssigned
+        ? 'Você não está atribuído a este projeto. Solicite ao Administrador que inclua você em "assigned_users" do projeto — a ficha segue na fila e será enviada assim que a atribuição for feita.'
+        : 'Não foi possível confirmar no servidor (falha de sessão/autorização). Faça login novamente se persistir.'
       item.syncAttempts = (item.syncAttempts || 0) + 1
     } else if (status === 404) {
       item.syncError =
         'Não foi possível confirmar no servidor (registro não localizado). A ficha segue na fila e será reenviada.'
       item.syncAttempts = (item.syncAttempts || 0) + 1
     }
+    const notAssignedMsg =
+      status === 403 &&
+      (pb.authStore.model as any)?.role !== 'admin' &&
+      ((pb.authStore.model as any)?.id === item.operator || !item.operator)
     opts.toast({
-      title: status === 401 || status === 403 ? 'Falha de sessão no servidor' : 'Salvo localmente',
-      description:
+      title:
         status === 401 || status === 403
+          ? notAssignedMsg
+            ? 'Técnico não atribuído ao projeto'
+            : 'Falha de sessão no servidor'
+          : 'Salvo localmente',
+      description: notAssignedMsg
+        ? 'Solicite ao Administrador que inclua você em "assigned_users" do projeto. A ficha foi gravada no dispositivo e seguirá na fila de sincronização.'
+        : status === 401 || status === 403
           ? 'Não foi possível confirmar no servidor — faça login novamente se persistir. A ficha foi gravada no dispositivo e seguirá na fila de sincronização.'
           : 'Salvo localmente, será sincronizado. A ficha foi gravada no dispositivo e será reenviada automaticamente.',
       variant: 'destructive',
