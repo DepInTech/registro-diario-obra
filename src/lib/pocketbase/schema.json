@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T15:28:35.771Z",
+  "generatedAt": "2026-12-17T15:51:11.304Z",
   "collections": [
     {
       "name": "users",
@@ -1671,6 +1671,18 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "revision_number",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "revision_date",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_area_configs_name ON area_configs (area_name)"]
