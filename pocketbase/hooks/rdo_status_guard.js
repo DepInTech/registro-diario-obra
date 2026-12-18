@@ -7,6 +7,7 @@ onRecordCreateRequest(
       if (e.record) {
         const col = e.collection?.name || (e.record.collection ? e.record.collection().name : '')
         if (col === 'reports_rdo' || col === 'field_spreadsheets') {
+          const nowIso = new Date().toISOString()
           const sanitizeDate = (raw) => {
             if (!raw || typeof raw !== 'string') return raw
             const s = raw.trim()
@@ -22,6 +23,7 @@ onRecordCreateRequest(
             'approved_at',
             'returned_at',
             'deleted_at',
+>>>>>>>
           ]
           for (let i = 0; i < dateKeys.length; i++) {
             const k = dateKeys[i]
@@ -112,17 +114,17 @@ onRecordCreateRequest(
               if (!ar || ar.trim() === '') e.record.set('area', 'Geral')
             } catch (_) {}
           } else if (col === 'reports_rdo') {
-            // performed_by e supervised_by defensivos
+            // performed_by é REQUIRED: resolve valor inválido OU vazio (id local
+            // provisório removido pelo cliente) — sem isso o create responde
+            // 400 "Failed to create record" e o RDO nunca sincroniza.
             try {
               const rawPerf = e.record.getString('performed_by')
-              if (rawPerf) {
-                const validPerf = resolveValidUserId(rawPerf)
-                if (validPerf) {
-                  e.record.set('performed_by', validPerf)
-                } else {
-                  const fb = fallbackUserId()
-                  if (fb) e.record.set('performed_by', fb)
-                }
+              const validPerf = resolveValidUserId(rawPerf)
+              if (validPerf) {
+                e.record.set('performed_by', validPerf)
+              } else {
+                const fb = fallbackUserId()
+                if (fb) e.record.set('performed_by', fb)
               }
             } catch (_) {}
 
@@ -136,6 +138,63 @@ onRecordCreateRequest(
                   const fb = fallbackUserId()
                   if (fb) e.record.set('supervised_by', fb)
                 }
+              }
+            } catch (_) {}
+
+            // Defaults seguros para os demais campos REQUIRED — qualquer um deles
+            // vazio/ausente no payload de sync responde 400 "Failed to create
+            // record" e o RDO fica preso na fila do tablet.
+            try {
+              const rawProj = e.record.getString('project')
+              if (!rawProj || rawProj.trim() === '' || rawProj.startsWith('proj_') || rawProj.startsWith('p_')) {
+                let targetProj = null
+                try {
+                  targetProj = $app.findRecordById('projects', rawProj.trim())
+                } catch (_) {
+                  targetProj = null
+                }
+                if (!targetProj) {
+                  const activeProjs = $app.findRecordsByFilter(
+                    'projects',
+                    'deleted = false && archived = false && status = "active"',
+                    '-created',
+                    1,
+                    0,
+                  )
+                  if (activeProjs && activeProjs.length > 0) targetProj = activeProjs[0]
+                }
+                if (targetProj) e.record.set('project', targetProj.id)
+              }
+            } catch (_) {}
+
+            try {
+              const rawDate = e.record.getString('report_date')
+              if (!rawDate || rawDate.trim() === '') {
+                e.record.set('report_date', nowIso.slice(0, 10))
+              }
+            } catch (_) {}
+
+            try {
+              const rawWeather = e.record.getString('weather')
+              if (!rawWeather || rawWeather.trim() === '') e.record.set('weather', 'Instável')
+            } catch (_) {}
+
+            try {
+              const rawTitle = e.record.getString('activity_title')
+              if (!rawTitle || rawTitle.trim() === '') e.record.set('activity_title', 'Sem título')
+            } catch (_) {}
+
+            try {
+              const rawStatus = e.record.getString('status')
+              if (!rawStatus || rawStatus.trim() === '') e.record.set('status', 'draft')
+            } catch (_) {}
+
+            // submitted_at autoritativo do servidor quando o CREATE nasce 'submitted'
+            // (reenvio da fila do tablet de um RDO já enviado para aprovação)
+            try {
+              const stCreate = e.record.getString('status')
+              if (stCreate === 'submitted' && !e.record.getString('submitted_at')) {
+                e.record.set('submitted_at', nowIso)
               }
             } catch (_) {}
           }
