@@ -336,6 +336,18 @@ export function sanitizeRdoPayload(raw: Record<string, any>): Record<string, unk
     }
   }
 
+  // CORREÇÃO (fila congelada): o passo 3 acima (mapeamento do admin_snapshot)
+  // reescreve report_date/date com o valor CRU do snapshot — inclusive o formato
+  // de máscara BR ("17/12/2026") congelado em operações antigas da fila do
+  // IndexedDB. Re-normaliza SEMPRE ao final, depois do snapshot, para que o
+  // POST/PATCH nunca saia com data em formato BR (causa do 400 em loop).
+  if ('report_date' in payload && payload.report_date) {
+    payload.report_date = sanitizeDateToIso(payload.report_date)
+  }
+  if ('date' in payload && payload.date) {
+    payload.date = sanitizeDateToIso(payload.date)
+  }
+
   return payload
 }
 
@@ -582,6 +594,13 @@ export function sanitizeFieldSpreadsheetPayload(raw: Record<string, any>): Recor
     } else {
       delete payload.admin_snapshot
     }
+  }
+
+  // CORREÇÃO (fila congelada): o passo 4 acima (mapeamento do admin_snapshot)
+  // reescreve `date` com o valor CRU do snapshot (possivelmente "DD/MM/AAAA").
+  // Re-normaliza ao final, depois do snapshot, espelhando sanitizeRdoPayload.
+  if ('date' in payload && payload.date) {
+    payload.date = sanitizeDateToIso(payload.date)
   }
 
   return payload

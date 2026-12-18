@@ -1903,23 +1903,40 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             detail: { syncedCount: totalSynced, timestamp: now.getTime() },
           }),
         )
-
-        toast({
-          title: 'Sincronização concluída',
-          description: `${totalSynced} registro(s) sincronizado(s) com o servidor com sucesso.`,
-        })
       }
 
-      if (totalErrors > 0) {
-        setSyncError(`${totalErrors} item(ns) falharam ao sincronizar.`)
-        // Exponential backoff (5s -> 10s -> 30s -> máx 60s)
-        const currentBackoff = backoffDelayRef.current || 0
-        let nextBackoff = 5000
-        if (currentBackoff === 0) nextBackoff = 5000
-        else if (currentBackoff < 10000) nextBackoff = 10000
-        else if (currentBackoff < 30000) nextBackoff = 30000
-        else nextBackoff = 60000
-        backoffDelayRef.current = nextBackoff
+      // Toast honesto de fim de ciclo: conta SUCESSOS e FALHAS da mesma rodada.
+      // totalErrors inclui somente operações que FORAM ao servidor e foram recusadas
+      // (400/500) ou itens finalizados com erro — nunca itens apenas enfileirados.
+      if (totalSynced > 0 || totalErrors > 0) {
+        if (totalErrors > 0) {
+          setSyncError(`${totalErrors} item(ns) falharam ao sincronizar.`)
+          // Exponential backoff (5s -> 10s -> 30s -> máx 60s)
+          const currentBackoff = backoffDelayRef.current || 0
+          let nextBackoff = 5000
+          if (currentBackoff === 0) nextBackoff = 5000
+          else if (currentBackoff < 10000) nextBackoff = 10000
+          else if (currentBackoff < 30000) nextBackoff = 30000
+          else nextBackoff = 60000
+          backoffDelayRef.current = nextBackoff
+
+          toast({
+            variant: 'destructive',
+            title:
+              totalSynced > 0 ? 'Sincronização concluída com falhas' : 'Falha na sincronização',
+            description:
+              totalSynced > 0
+                ? `${totalSynced} registro(s) sincronizado(s), ${totalErrors} falharam.`
+                : `${totalErrors} item(ns) falharam ao sincronizar. Toque em Tentar novamente para reenviar.`,
+          })
+        } else {
+          // Sucesso pleno: TODAS as operações da rodada foram gravadas no servidor
+          // (resposta 200 do PocketBase — totalSynced só incrementa após create/update OK).
+          toast({
+            title: 'Sincronização concluída',
+            description: `${totalSynced} registro(s) sincronizado(s) com o servidor com sucesso.`,
+          })
+        }
       }
     } catch (err: any) {
       console.error('Sync error:', err)
