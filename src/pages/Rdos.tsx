@@ -59,6 +59,7 @@ import { type Status } from '@/data/epa'
 // (src/components/epaLogoBase64.ts) foi descartado aqui: dados corrompidos
 // deixavam a logo quebrada no PDF/impressão.
 import epaLogoDataUri from '@/lib/epaLogoDataUri'
+import { aerialImageForLocation, aerialCaptionForLocation } from '@/lib/rdoLocationImages'
 import { CorrectionHistorySection } from '@/components/CorrectionHistorySection'
 import {
   RDO_RETURN_OPTIONS,
@@ -3102,6 +3103,44 @@ function RdoFullPageEditor({
                   </div>
                 )}
               </div>
+
+              {/* IMAGEM AÉREA FIXA POR LOCAL (MODELO OFICIAL): inserida
+                  automaticamente conforme o local selecionado — São Luís →
+                  imagem de São Luís; Alto Alegre do Pindaré → imagem do
+                  KM 244. É FIXA e gerenciada pelo sistema: o técnico não
+                  anexa nem exclui (sem botões de ação); trocar o local no
+                  dropdown troca a imagem automaticamente. Embutida no bundle
+                  como data URI (?inline) — independe de rede/caminhos
+                  externos. As fotos reais de campo (bloco acima) permanecem
+                  independentes — adicionar/excluir/excluir legenda delas não
+                  muda este bloco. */}
+              {(() => {
+                const fixedSrc = aerialImageForLocation(formData.location)
+                if (!fixedSrc) return null
+                return (
+                  <div className="mt-4 flex flex-col items-center">
+                    <div className="w-full max-w-2xl mb-3 text-center">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">
+                        Legenda da Imagem (Fixa — vinculada ao local)
+                      </p>
+                      <p className="text-center font-bold text-xs sm:text-sm h-9 flex items-center justify-center border border-slate-200 rounded-md bg-white dark:bg-slate-900 dark:border-slate-700">
+                        {aerialCaptionForLocation(formData.location)}
+                      </p>
+                    </div>
+                    <div className="relative w-full max-w-2xl overflow-hidden rounded-lg border border-slate-300 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
+                      <img
+                        src={fixedSrc}
+                        alt={`Imagem aérea fixa do local — ${normalizeRdoLocation(formData.location) || 'Local da inspeção'}`}
+                        className="w-full h-auto max-h-[500px] object-contain mx-auto block"
+                      />
+                      <span className="absolute left-2 top-2 rounded bg-slate-950/70 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
+                        Imagem fixa —{' '}
+                        {normalizeRdoLocation(formData.location) || 'Local da inspeção'}
+                      </span>
+                    </div>
+                  </div>
+                )
+              })()}
             </div>
           </div>
         </div>
@@ -3928,6 +3967,27 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
     </table>
   `
 
+  // IMAGEM AÉREA FIXA POR LOCAL (modelo oficial EPA): embutida no bundle como
+  // data URI (?inline) — nenhuma URL externa, nenhum caminho relativo (o
+  // popup de impressão roda em about:blank). Escolhida pela localidade do
+  // RDO (São Luís → imagem de São Luís; Alto Alegre do Pindaré → KM 244).
+  // SEMPRE renderizada na Página 1, independente da foto de campo anexada —
+  // que permanece totalmente independente.
+  const normalizedLoc = normalizeRdoLocation(report.location)
+  const aerialSrc = aerialImageForLocation(report.location)
+  const aerialCaption = aerialCaptionForLocation(report.location)
+  const aerialHtml = aerialSrc
+    ? `
+    <div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">
+      <p style="margin:0 0 8px 0;text-align:center;font-size:11px;font-weight:bold;color:#000;">${aerialCaption}</p>
+      <div style="display:inline-block;width:100%;max-width:680px;text-align:center;">
+        <div style="height:78mm;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid #000;">
+          <img src="${aerialSrc}" style="max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" alt="Imagem aérea fixa do local — ${normalizedLoc || 'Local da inspeção'}" />
+        </div>
+      </div>
+    </div>`
+    : ''
+
   // Field/Inspection Photo HTML for Section 2 (exact official EPA PDF model: centered caption on top, centered full-width image below)
   let fieldPhotoHtml = ''
   if (report.fieldPhoto && (report.fieldPhoto.dataUrl || report.fieldPhoto.image)) {
@@ -4338,6 +4398,7 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
         <div class="official-box">
           <div style="white-space:pre-wrap;">${report.activityDescription || 'No dia de hoje, a equipe da EPA Engenharia realizou atividades de tamponamento na área.'}</div>
           ${fieldPhotoHtml}
+          ${aerialHtml}
         </div>
       </div>
       ${renderPageFooter()}

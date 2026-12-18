@@ -284,6 +284,157 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
   const activityTitleVal =
     rdo.getString('activity_title')?.trim() || 'Tamponamento de poços – Açailândia - MA'
 
+  // IMAGEM AÉREA FIXA POR LOCAL (modelo oficial EPA, mesma regra da tela):
+  // São Luís → imagem aérea de São Luís; Alto Alegre do Pindaré → imagem do
+  // KM 244. A fonte é SEMPRE um asset EMBUTIDO, nesta ordem:
+  //   a) bytes base64 permanentes em system_settings (key epa_aerial_<slug>);
+  //   b) $os.readFile dos PNGs oficiais de src/assets/ (barato; funciona
+  //      quando o CWD inclui a árvore do projeto);
+  //   c) sem fonte: bloco omitido (nunca <img> quebrado).
+  // NUNCA fetch em rede e NUNCA caminho relativo no HTML — o PDF é aberto em
+  // popup/about:blank e impresso offline. Fotos reais de campo (report_photos)
+  // permanecem intocadas — este bloco é independente delas.
+  let aerialSrc = ''
+  let aerialCaption = ''
+  const AERIAL_PNG_KEYS = {
+    'São Luís': 'epa_aerial_sao_luis_png_base64',
+    'Alto Alegre do Pindaré': 'epa_aerial_alto_alegre_png_base64',
+  }
+  const AERIAL_FILES = {
+    'São Luís': [
+      'src/assets/sao-luis-15679.png',
+      '../src/assets/sao-luis-15679.png',
+      './src/assets/sao-luis-15679.png',
+    ],
+    'Alto Alegre do Pindaré': [
+      'src/assets/km-244-754ef.png',
+      '../src/assets/km-244-754ef.png',
+      './src/assets/km-244-754ef.png',
+    ],
+  }
+  const aerialKeyOf = (rawLoc) => {
+    const v = String(rawLoc || '')
+    if (/s[ãa]o\s+lu[íi]s/i.test(v)) return 'São Luís'
+    if (/alto\s+alegre/i.test(v)) return 'Alto Alegre do Pindaré'
+    return ''
+  }
+  const aerialKey = aerialKeyOf(loc)
+  if (aerialKey) {
+    aerialCaption =
+      aerialKey === 'São Luís'
+        ? 'Figura 01 – Mapa de localização da área de interesse – São Luís.'
+        : 'Figura 01 – Mapa de localização da área de interesse – KM 244, Alto Alegre do Pindaré.'
+
+    // (a) bytes permanentes no banco
+    const settingKey = AERIAL_PNG_KEYS[aerialKey]
+    let aerialSettingRec = null
+    try {
+      const rec = $app.findFirstRecordByData('system_settings', 'key', settingKey)
+      const stored = rec.getString('value')
+      if (stored && stored.indexOf('iVBORw0KGgo') === 0) {
+        aerialSrc = 'data:image/png;base64,' + stored
+        console.log(
+          '[export_rdo_pdf] imagem aérea (' +
+            aerialKey +
+            ') dos bytes do banco system_settings (' +
+            stored.length +
+            ' caracteres)',
+        )
+      }
+      aerialSettingRec = rec
+    } catch (_) {
+      aerialSettingRec = null
+    }
+
+    // (b) $os.readFile dos PNGs oficiais — grava PERMANENTEMENTE no banco na
+    // primeira leitura com sucesso (rede nunca usada para as imagens).
+    if (!aerialSrc) {
+      const candidates = AERIAL_FILES[aerialKey] || []
+      for (let fi = 0; fi < candidates.length && !aerialSrc; fi++) {
+        try {
+          const file = $os.readFile(candidates[fi])
+          if (file && file.length > 0) {
+            const bytes = new Uint8Array(file)
+            const isPng =
+              bytes[0] === 0x89 &&
+              bytes[1] === 0x50 &&
+              bytes[2] === 0x4e &&
+              bytes[3] === 0x47 &&
+              bytes[4] === 0x0d &&
+              bytes[5] === 0x0a &&
+              bytes[6] === 0x1a &&
+              bytes[7] === 0x0a
+            if (isPng) {
+              const fileB64 = $security.base64Encode(bytes)
+              if (fileB64 && fileB64.indexOf('iVBORw0KGgo') === 0) {
+                aerialSrc = 'data:image/png;base64,' + fileB64
+                console.log(
+                  '[export_rdo_pdf] imagem aérea (' +
+                    aerialKey +
+                    ') lida do filesystem (' +
+                    candidates[fi] +
+                    ')',
+                )
+                try {
+                  if (aerialSettingRec) {
+                    aerialSettingRec.set('value', fileB64)
+                    $app.save(aerialSettingRec)
+                    console.log(
+                      '[export_rdo_pdf] imagem aérea (' + aerialKey + ') gravada no banco',
+                    )
+                  } else {
+                    const settingsCol = $app.findCollectionByNameOrId('system_settings')
+                    const newRec = new Record(settingsCol)
+                    newRec.set('key', settingKey)
+                    newRec.set(
+                      'description',
+                      'Bytes base64 da imagem aérea FIXA da localidade ' +
+                        aerialKey +
+                        ' (uso interno do hook export_rdo_pdf)',
+                    )
+                    newRec.set('value', fileB64)
+                    $app.save(newRec)
+                    console.log(
+                      '[export_rdo_pdf] imagem aérea (' +
+                        aerialKey +
+                        ') criada no banco (' +
+                        fileB64.length +
+                        ' caracteres)',
+                    )
+                  }
+                } catch (saveErr) {
+                  console.warn(
+                    '[export_rdo_pdf] imagem aérea lida mas FALHOU ao gravar no banco (todas as exportações refarão o readFile): ' +
+                      saveErr,
+                  )
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    }
+    if (!aerialSrc) {
+      console.warn(
+        '[export_rdo_pdf] sem imagem aérea embutida nem asset no servidor para ' +
+          aerialKey +
+          ' — figura fixa omitida',
+      )
+    }
+  }
+
+  const aerialHtml = aerialSrc
+    ? `
+    <div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">
+      <p style="margin:0 0 8px 0;text-align:center;font-size:11px;font-weight:bold;color:#000;">${aerialCaption}</p>
+      <div style="display:inline-block;width:100%;max-width:680px;text-align:center;">
+        <div style="height:78mm;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid #000;">
+          <img src="${aerialSrc}" style="max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" alt="${aerialCaption}" />
+        </div>
+      </div>
+    </div>`
+    : ''
+
   // Cabeçalho Oficial Repetido no topo de cada página (Logo + Título + Metadados)
   const pageHeaderHtml = `
     <div class="rdo-page-header">
@@ -688,6 +839,7 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
         <div class="official-box">
           <div style="white-space:pre-wrap;">${rdo.getString('activity_description') || 'No dia de hoje, a equipe da EPA Engenharia realizou atividades de tamponamento na área.'}</div>
           ${fieldPhotoHtml}
+          ${aerialHtml}
         </div>
       </div>
       ${pageFooterHtml}
