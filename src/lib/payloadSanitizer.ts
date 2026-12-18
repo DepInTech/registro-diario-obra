@@ -80,7 +80,8 @@ export function sanitizeDateToIso(raw: unknown): string {
 
   // Fallback via brDateToIso
   return brDateToIso(str)
-=======
+}
+
 /**
  * Datas opcionais (submitted_at/approved_at/returned_at/deleted_at): NUNCA
  * enviar ""/null/valor não-parseável — PocketBase recusa string vazia e
@@ -109,11 +110,6 @@ function dropInvalidOptionalDateFields(
       payload[key] = iso
     }
   }
-}
-
-/**
- * Sanitiza payload completo antes de enviar para `reports_rdo` (POST ou PATCH)
- */
 }
 
 /**
@@ -261,18 +257,14 @@ export function sanitizeRdoPayload(raw: Record<string, any>): Record<string, unk
   if ('date' in payload && payload.date) {
     payload.date = sanitizeDateToIso(payload.date)
   }
-  if ('submitted_at' in payload && payload.submitted_at) {
-    payload.submitted_at = sanitizeDateToIso(payload.submitted_at)
-  }
-  if ('approved_at' in payload && payload.approved_at) {
-    payload.approved_at = sanitizeDateToIso(payload.approved_at)
-  }
-  if ('returned_at' in payload && payload.returned_at) {
-    payload.returned_at = sanitizeDateToIso(payload.returned_at)
-  }
-  if ('deleted_at' in payload && payload.deleted_at) {
-    payload.deleted_at = sanitizeDateToIso(payload.deleted_at)
-  }
+  // submitted_at/approved_at/returned_at/deleted_at vazios ou inválidos são
+  // OMITIDOS (nunca "" em campo date — causa do 400 no PATCH do RDO nº 5)
+  dropInvalidOptionalDateFields(payload, [
+    'submitted_at',
+    'approved_at',
+    'returned_at',
+    'deleted_at',
+  ])
 
   // 2. Relations — nunca provisórios
   if ('project' in payload) {
@@ -435,18 +427,14 @@ export function sanitizeFieldSpreadsheetPayload(raw: Record<string, any>): Recor
   if ('date' in payload && payload.date) {
     payload.date = sanitizeDateToIso(payload.date)
   }
-  if ('submitted_at' in payload && payload.submitted_at) {
-    payload.submitted_at = sanitizeDateToIso(payload.submitted_at)
-  }
-  if ('approved_at' in payload && payload.approved_at) {
-    payload.approved_at = sanitizeDateToIso(payload.approved_at)
-  }
-  if ('returned_at' in payload && payload.returned_at) {
-    payload.returned_at = sanitizeDateToIso(payload.returned_at)
-  }
-  if ('deleted_at' in payload && payload.deleted_at) {
-    payload.deleted_at = sanitizeDateToIso(payload.deleted_at)
-  }
+  // submitted_at/approved_at/returned_at/deleted_at vazios ou inválidos são
+  // OMITIDOS (nunca "" em campo date — causa do 400 no PATCH do RDO nº 5)
+  dropInvalidOptionalDateFields(payload, [
+    'submitted_at',
+    'approved_at',
+    'returned_at',
+    'deleted_at',
+  ])
 
   // 2. Relations — nunca provisórios
   if ('project' in payload) {
