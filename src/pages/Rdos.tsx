@@ -2035,6 +2035,7 @@ function RdoFullPageEditor({
         }
       }
 
+      let syncConfirmed = false
       if (isOnline) {
         await syncNow()
         // Após o sync online imediato, recarrega a versão persistida atualizada com number e ID do servidor
@@ -2049,6 +2050,8 @@ function RdoFullPageEditor({
                   r.reportDate === updatedItem.reportDate),
             )
           }
+          // Confirmação real de sync: status 'synced' e sem erro na fila
+          syncConfirmed = syncedRdo?.syncStatus === 'synced' && !syncedRdo?.syncError
           if (syncedRdo) {
             setFormData(syncedRdo)
           }
@@ -2068,7 +2071,9 @@ function RdoFullPageEditor({
           targetStatus === 'submitted' && isAdmin
             ? 'RDO atribuído e liberado para preenchimento do Técnico.'
             : isOnline
-              ? 'Dados sincronizados com o servidor.'
+              ? syncConfirmed
+                ? 'Dados sincronizados com o servidor.'
+                : 'Dados salvos no dispositivo, mas ainda não confirmados no servidor (há falha na fila de sincronização).'
               : 'Salvo localmente no dispositivo (IndexedDB). Sincronizará quando voltar a internet.',
       })
       onSaved()
