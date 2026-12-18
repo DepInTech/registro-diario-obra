@@ -3976,14 +3976,24 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
   const normalizedLoc = normalizeRdoLocation(report.location)
   const aerialSrc = aerialImageForLocation(report.location)
   const aerialCaption = aerialCaptionForLocation(report.location)
+  // AJUSTE VISUAL: a figura fixa deve aproveitar ao máximo a área restante da
+  // Página 1. Sem foto de campo na descrição, a altura máxima sobe de 78mm
+  // para 145mm (largura continua limitada à área útil da caixa); com foto de
+  // campo presente mantém 78mm para não alterar a paginação do relatório. A
+  // moldura agora "abraça" a imagem (inline-block sem altura fixa — sem faixa
+  // em branco interna) e a imagem usa max-width/max-height com width/height
+  // auto: proporcional, sem distorção e sem corte.
+  const hasFieldPhotoForSizing = !!(
+    report.fieldPhoto &&
+    (report.fieldPhoto.dataUrl || report.fieldPhoto.image)
+  )
+  const aerialMaxHeight = hasFieldPhotoForSizing ? '78mm' : '145mm'
   const aerialHtml = aerialSrc
     ? `
     <div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">
       <p style="margin:0 0 8px 0;text-align:center;font-size:11px;font-weight:bold;color:#000;">${aerialCaption}</p>
-      <div style="display:inline-block;width:100%;max-width:680px;text-align:center;">
-        <div style="height:78mm;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid #000;">
-          <img src="${aerialSrc}" style="max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" alt="Imagem aérea fixa do local — ${normalizedLoc || 'Local da inspeção'}" />
-        </div>
+      <div style="display:inline-block;max-width:100%;text-align:center;border:1px solid #000;">
+        <img src="${aerialSrc}" style="display:block;max-width:175mm;max-height:${aerialMaxHeight};width:auto;height:auto;margin:0 auto;" alt="Imagem aérea fixa do local — ${normalizedLoc || 'Local da inspeção'}" />
       </div>
     </div>`
     : ''

@@ -423,14 +423,18 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
     }
   }
 
+  // AJUSTE VISUAL: a figura fixa deve aproveitar ao máximo a área restante da
+  // Página 1. A moldura "abraça" a imagem (inline-block sem altura fixa — sem
+  // faixa em branco interna) e a imagem usa max-width/max-height com width/
+  // height auto: proporcional, sem distorção e sem corte. Largura máx 175mm e
+  // altura máx 145mm — a imagem cresce até o limite que caiba na Página 1,
+  // centralizada, com a legenda exatamente como estava.
   const aerialHtml = aerialSrc
     ? `
     <div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">
       <p style="margin:0 0 8px 0;text-align:center;font-size:11px;font-weight:bold;color:#000;">${aerialCaption}</p>
-      <div style="display:inline-block;width:100%;max-width:680px;text-align:center;">
-        <div style="height:78mm;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid #000;">
-          <img src="${aerialSrc}" style="max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" alt="${aerialCaption}" />
-        </div>
+      <div style="display:inline-block;max-width:100%;text-align:center;border:1px solid #000;">
+        <img src="${aerialSrc}" style="display:block;max-width:175mm;max-height:145mm;width:auto;height:auto;margin:0 auto;" alt="${aerialCaption}" />
       </div>
     </div>`
     : ''
