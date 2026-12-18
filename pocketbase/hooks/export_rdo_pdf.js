@@ -423,18 +423,23 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
     }
   }
 
-  // AJUSTE VISUAL: a figura fixa deve aproveitar ao máximo a área restante da
-  // Página 1. A moldura "abraça" a imagem (inline-block sem altura fixa — sem
-  // faixa em branco interna) e a imagem usa max-width/max-height com width/
-  // height auto: proporcional, sem distorção e sem corte. Largura máx 175mm e
-  // altura máx 145mm — a imagem cresce até o limite que caiba na Página 1,
-  // centralizada, com a legenda exatamente como estava.
+  // AJUSTE VISUAL (regra da v0.0.313): a figura fixa deve aproveitar ao máximo
+  // a área restante da Página 1. A moldura "abraça" a imagem (inline-block sem
+  // altura fixa — sem faixa em branco interna) e a imagem usa max-width/max-
+  // height com width/height auto: proporcional, sem distorção e sem corte.
+  // Largura máx 175mm; altura máx 145mm SEM fotos de campo — COM fotos de
+  // campo presentes mantém 78mm para não alterar a paginação do relatório.
+  // Fotos do registro (lidas aqui — antes do sizing da figura fixa, que depende
+  // da existência de fotos para escolher entre 78mm e 145mm).
+  const photos = $app.findRecordsByFilter('report_photos', `report = "${rdoId}"`, 'order')
+  const hasFieldPhotosForSizing = photos.length > 0
+  const aerialMaxHeight = hasFieldPhotosForSizing ? '78mm' : '145mm'
   const aerialHtml = aerialSrc
     ? `
     <div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">
       <p style="margin:0 0 8px 0;text-align:center;font-size:11px;font-weight:bold;color:#000;">${aerialCaption}</p>
       <div style="display:inline-block;max-width:100%;text-align:center;border:1px solid #000;">
-        <img src="${aerialSrc}" style="display:block;max-width:175mm;max-height:145mm;width:auto;height:auto;margin:0 auto;" alt="${aerialCaption}" />
+        <img src="${aerialSrc}" style="display:block;max-width:175mm;max-height:${aerialMaxHeight};width:auto;height:auto;margin:0 auto;" alt="${aerialCaption}" />
       </div>
     </div>`
     : ''
@@ -519,30 +524,11 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
     )
   }
 
-  // Photos (pelo id REAL do registro, não pelo identificador provisório).
-  const photos = $app.findRecordsByFilter('report_photos', `report = "${rdoId}"`, 'order')
-  let fieldPhotoHtml = ''
-
-  const fieldPhotoRecord = photos.find((p) => p.getString('category') === 'field_inspection')
+  // Fotos dos serviços executados (já lidas acima, antes do sizing da figura
+  // fixa). A foto de 'field_inspection' NÃO é mais renderizada (v0.0.314): a
+  // figura de localização é exclusivamente a imagem aérea fixa por local
+  // (aerialHtml). Nenhum registro é alterado.
   const generalPhotos = photos.filter((p) => p.getString('category') !== 'field_inspection')
-
-  if (fieldPhotoRecord) {
-    const fieldImg = fieldPhotoRecord.getString('image')
-    const fieldSrc = fieldImg ? fileUrlFor('report_photos', fieldPhotoRecord.id, fieldImg) : ''
-    const fieldCaption =
-      fieldPhotoRecord.getString('caption') ||
-      'Figura 01 – Mapa de localização da área de interesse.'
-
-    fieldPhotoHtml = `
-    <div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">
-      <p style="margin:0 0 8px 0;text-align:center;font-size:11px;font-weight:bold;color:#000;">${fieldCaption}</p>
-      <div style="display:inline-block;width:100%;max-width:680px;text-align:center;">
-        <div style="height:78mm;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid #000;">
-          ${fieldSrc ? `<img src="${fieldSrc}" style="max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" alt="${fieldCaption}" />` : ''}
-        </div>
-      </div>
-    </div>`
-  }
 
   // Fotos em grade 2×2 — até 4 por página, ordem original, cada célula com
   // a imagem proporcional (object-fit: contain, sem corte/distorção) e legenda.
@@ -842,7 +828,6 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
         <div class="official-banner">DESCRIÇÃO DA ATIVIDADE</div>
         <div class="official-box">
           <div style="white-space:pre-wrap;">${rdo.getString('activity_description') || 'No dia de hoje, a equipe da EPA Engenharia realizou atividades de tamponamento na área.'}</div>
-          ${fieldPhotoHtml}
           ${aerialHtml}
         </div>
       </div>

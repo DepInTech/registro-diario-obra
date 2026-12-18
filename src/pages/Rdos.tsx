@@ -238,9 +238,9 @@ export function RdosPage({ query }: { query: string }) {
                 rdoTechNamesById.set(rec.id, assignedTechNames)
               }
 
-              const fieldInspectionPhoto = photos.find(
-                (p) => (p as any).category === 'field_inspection',
-              )
+              // Fotos dos serviços executados (seção 4). A foto de inspeção
+              // (category 'field_inspection') não é mais usada: a imagem de
+              // localização é FIXA por local e derivada do campo location.
               const generalPhotos = photos.filter((p) => (p as any).category !== 'field_inspection')
 
               const rawSnapshot = (rec as any).admin_snapshot
@@ -314,13 +314,8 @@ export function RdosPage({ query }: { query: string }) {
                   order: p.order,
                   category: 'general',
                 })),
-                fieldPhoto: fieldInspectionPhoto
-                  ? {
-                      id: fieldInspectionPhoto.id,
-                      image: fieldInspectionPhoto.image,
-                      caption: fieldInspectionPhoto.caption,
-                    }
-                  : undefined,
+                // fieldPhoto NÃO é mais lido do servidor (inserção manual da foto
+                // de localização foi removida — a imagem é fixa por local).
                 syncStatus: 'synced',
                 lastModified: new Date(rec.updated).getTime(),
                 serverUpdatedAt: rec.updated,
@@ -734,7 +729,6 @@ export function RdosPage({ query }: { query: string }) {
       status: 'draft',
       wells: preloadedWells,
       photos: [],
-      fieldPhoto: undefined,
       admin_snapshot: initialSnapshot,
       syncStatus: 'pending_create',
       lastModified: Date.now(),
@@ -1449,8 +1443,6 @@ function RdoFullPageEditor({
   }
   const galleryPhotosInputRef = useRef<HTMLInputElement>(null)
   const cameraPhotosInputRef = useRef<HTMLInputElement>(null)
-  const galleryFieldPhotoInputRef = useRef<HTMLInputElement>(null)
-  const cameraFieldPhotoInputRef = useRef<HTMLInputElement>(null)
 
   const { user, setHasUnsavedChanges } = useAuth()
   const { isOnline, syncNow } = useSync()
@@ -1595,7 +1587,8 @@ function RdoFullPageEditor({
     planChanges: 'plan_changes',
     wells: 'wells',
     photos: 'photos',
-    // a foto do campo pertence à mesma seção 'fotos' das fotografias do relatório
+    // destaque do ciclo de devolução da foto de localização continua mapeado
+    // para a seção 'fotos' (o campo fieldPhoto não é mais salvo/lido)
     fieldPhoto: 'photos',
     weather: 'weather',
     accidents: 'accidents',
@@ -1753,55 +1746,10 @@ function RdoFullPageEditor({
     handleFieldChange('photos', updated)
   }
 
-  // Field/Inspection Photo Handlers
-  const handleSelectFieldPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-
-    const reader = new FileReader()
-    reader.onload = (uploadEvent) => {
-      const dataUrl = uploadEvent.target?.result as string
-      const fieldPhotoObj = {
-        id: 'field_photo_' + Date.now(),
-        caption:
-          formData.fieldPhoto?.caption || 'Figura 01 – Mapa de localização da área de interesse.',
-        dataUrl,
-      }
-      setFormData((prev) => ({
-        ...prev,
-        fieldPhoto: fieldPhotoObj,
-      }))
-      setHasUnsavedChanges(true)
-      toast({
-        title: 'Foto do campo adicionada',
-        description: 'Imagem do local da inspeção salva localmente com sucesso.',
-      })
-    }
-    reader.readAsDataURL(file)
-    if (galleryFieldPhotoInputRef.current) galleryFieldPhotoInputRef.current.value = ''
-    if (cameraFieldPhotoInputRef.current) cameraFieldPhotoInputRef.current.value = ''
-  }
-
-  const handleRemoveFieldPhoto = () => {
-    setFormData((prev) => ({
-      ...prev,
-      fieldPhoto: undefined,
-    }))
-    setHasUnsavedChanges(true)
-    toast({
-      title: 'Foto do campo removida',
-      description: 'A fotografia do local da inspeção foi excluída.',
-    })
-  }
-
-  const handleFieldPhotoCaptionChange = (caption: string) => {
-    setFormData((prev) => ({
-      ...prev,
-      fieldPhoto: prev.fieldPhoto ? { ...prev.fieldPhoto, caption } : undefined,
-    }))
-    setHasUnsavedChanges(true)
-  }
-
+  // Handlers da foto de localização removidos (v0.0.314): a imagem do local da
+  // inspeção é FIXA por local (src/lib/rdoLocationImages.ts) — não há mais
+  // seleção por galeria/câmera, remoção nem edição de legenda. As fotos dos
+  // serviços executados (acima) continuam com o fluxo completo.
   // Save logic (Draft or Submitted)
   const saveReport = async (targetStatus?: Status) => {
     if (isLocked) {
@@ -2920,20 +2868,33 @@ function RdoFullPageEditor({
                 )}
               </div>
 
-              {/* FOTO DO CAMPO / LOCAL DA INSPEÇÃO (CENTRALIZADA COM LEGENDA ACIMA) */}
-              <div
-                className={cn(
-                  'rounded-xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-950/40 transition',
-                  isReturnedField('fieldPhoto') &&
-                    'border-amber-400 ring-2 ring-amber-300 dark:ring-amber-700 bg-amber-50/30 dark:bg-amber-950/20',
-                )}
-              >
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
-                  <div>
-                    <div className="flex items-center gap-2">
+              {/* LOCAL DA INSPEÇÃO — IMAGEM AÉREA FIXA (MODELO OFICIAL): inserida
+                  automaticamente conforme o local registrado no RDO — São Luís →
+                  imagem de São Luís; Alto Alegre do Pindaré → imagem do
+                  KM 244. É FIXA e gerenciada pelo sistema: o técnico NÃO anexa
+                  nem exclui (sem botões de galeria/câmera/excluir — a inserção
+                  manual da foto de localização foi removida); trocar o local no
+                  dropdown troca a imagem automaticamente. A figura exibida é
+                  DERIVADA do location já salvo (nunca re-persistida) — RDOs
+                  antigos também mostram a imagem do local registrado neles.
+                  Embutida no bundle como data URI (?inline) — independe de
+                  rede/caminhos externos. As fotos reais de campo (seção
+                  4. Registro Fotográfico) permanecem totalmente intocadas. */}
+              {(() => {
+                const fixedSrc = aerialImageForLocation(formData.location)
+                if (!fixedSrc) return null
+                return (
+                  <div
+                    className={cn(
+                      'mt-4 rounded-xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-950/40 transition',
+                      isReturnedField('fieldPhoto') &&
+                        'border-amber-400 ring-2 ring-amber-300 dark:ring-amber-700 bg-amber-50/30 dark:bg-amber-950/20',
+                    )}
+                  >
+                    <div className="flex items-center gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
                       <Camera className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
                       <span className="text-xs font-bold uppercase tracking-wide text-slate-800 dark:text-slate-200">
-                        Foto do Campo / Local da Inspeção (Modelo Oficial)
+                        Local da Inspeção (Modelo Oficial)
                       </span>
                       {isReturnedField('fieldPhoto') && (
                         <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-bold text-amber-950 uppercase">
@@ -2941,202 +2902,26 @@ function RdoFullPageEditor({
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      Exibida sob a descrição da atividade com legenda centralizada no topo da
-                      imagem.
-                    </p>
-                  </div>
-
-                  {!isLocked && !isReturnBlocked('fieldPhoto') && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {/* Input Galeria (sem capture) */}
-                      <input
-                        type="file"
-                        ref={galleryFieldPhotoInputRef}
-                        onChange={handleSelectFieldPhoto}
-                        accept="image/*"
-                        className="hidden"
-                      />
-                      {/* Input Câmera (com capture="environment") */}
-                      <input
-                        type="file"
-                        ref={cameraFieldPhotoInputRef}
-                        onChange={handleSelectFieldPhoto}
-                        accept="image/*"
-                        capture="environment"
-                        className="hidden"
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => galleryFieldPhotoInputRef.current?.click()}
-                        className="flex-1 sm:flex-initial text-xs border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900 active:scale-[0.98] transition shadow-sm dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-slate-800 min-h-[44px] px-3 font-semibold"
-                      >
-                        <Upload className="mr-1.5 h-4 w-4 shrink-0" />
-                        Galeria
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => cameraFieldPhotoInputRef.current?.click()}
-                        className="flex-1 sm:flex-initial text-xs border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900 active:scale-[0.98] transition shadow-sm dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-slate-800 min-h-[44px] px-3 font-semibold"
-                      >
-                        <Camera className="mr-1.5 h-4 w-4 shrink-0" />
-                        Tirar foto
-                      </Button>
-                    </div>
-                  )}
-                </div>
-
-                {formData.fieldPhoto ? (
-                  <div className="mt-4 flex flex-col items-center">
-                    {/* Legenda centralizada no topo exatamente como no modelo: Figura 01 – Mapa de localização da área de interesse. */}
-                    <div className="w-full max-w-2xl mb-3 text-center">
-                      <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">
-                        Legenda da Imagem (Centralizada no topo da foto)
-                      </label>
-                      <Input
-                        value={formData.fieldPhoto.caption ?? ''}
-                        onChange={(e) => handleFieldPhotoCaptionChange(e.target.value)}
-                        disabled={isLocked || isReturnBlocked('fieldPhoto')}
-                        placeholder="Ex.: Figura 01 – Mapa de localização da área de interesse."
-                        className={cn(
-                          'text-center font-bold text-xs sm:text-sm h-9 border-slate-300 dark:border-slate-700',
-                          isReturnBlocked('fieldPhoto') && returnBlockedClass,
-                        )}
-                      />
-                    </div>
-
-                    {/* Imagem do Campo */}
-                    <div className="relative w-full max-w-2xl overflow-hidden rounded-lg border border-slate-300 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
-                      {(() => {
-                        const fieldPhotoSrc =
-                          formData.fieldPhoto.dataUrl ||
-                          pbPhotoFileUrl(formData.fieldPhoto.id, formData.fieldPhoto.image)
-                        // Sem arquivo (rascunho ainda não sincronizado): bloco vazio
-                        // com a legenda — nunca placeholder externo.
-                        return fieldPhotoSrc ? (
-                          <img
-                            src={fieldPhotoSrc}
-                            alt={formData.fieldPhoto.caption || 'Foto do campo / local da inspeção'}
-                            className="w-full h-auto max-h-[500px] object-contain mx-auto block"
-                          />
-                        ) : (
-                          <div className="flex h-40 w-full items-center justify-center rounded bg-slate-100 text-xs text-slate-400 dark:bg-slate-800 dark:text-slate-500">
-                            Imagem ainda não sincronizada com o servidor
-                          </div>
-                        )
-                      })()}
-                      {!isLocked && !isReturnBlocked('fieldPhoto') && (
-                        <div className="absolute right-2 top-2 flex flex-wrap items-center gap-1.5 bg-slate-950/80 backdrop-blur p-1 rounded-md shadow">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => galleryFieldPhotoInputRef.current?.click()}
-                            className="h-7 px-2 text-[11px] text-white hover:bg-white/20"
-                            title="Selecionar outra foto da galeria"
-                          >
-                            <Upload className="mr-1 h-3 w-3" />
-                            Galeria
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => cameraFieldPhotoInputRef.current?.click()}
-                            className="h-7 px-2 text-[11px] text-white hover:bg-white/20"
-                            title="Tirar nova foto com a câmera"
-                          >
-                            <Camera className="mr-1 h-3 w-3" />
-                            Câmera
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={handleRemoveFieldPhoto}
-                            className="h-7 px-2 text-[11px] text-red-300 hover:bg-red-500/30 hover:text-red-100"
-                          >
-                            <Trash2 className="mr-1 h-3 w-3" />
-                            Excluir
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="mt-4 flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-white/70 p-6 text-center transition dark:border-slate-700 dark:bg-slate-900/50">
-                    <div className="grid h-11 w-11 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                      <Camera className="h-5 w-5" />
-                    </div>
-                    <p className="mt-2 text-xs font-bold text-slate-700 dark:text-slate-300">
-                      Nenhuma foto do local/campo inserida
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 max-w-sm">
-                      Adicione a fotografia da área de interesse selecionando da galeria ou tirando
-                      uma foto na câmera. Conforme o modelo oficial, ela será exibida centralizada
-                      sob a descrição.
-                    </p>
-                    {!isLocked && !isReturnBlocked('fieldPhoto') && (
-                      <div className="mt-4 flex flex-wrap justify-center gap-2 w-full max-w-sm">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => galleryFieldPhotoInputRef.current?.click()}
-                          className="flex-1 text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300 min-h-[44px] font-semibold"
-                        >
-                          <Upload className="mr-1.5 h-4 w-4" />
-                          Selecionar da galeria
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => cameraFieldPhotoInputRef.current?.click()}
-                          className="flex-1 text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300 min-h-[44px] font-semibold"
-                        >
-                          <Camera className="mr-1.5 h-4 w-4" />
-                          Tirar foto
-                        </Button>
+                    <div className="mt-4 flex flex-col items-center">
+                      <div className="w-full max-w-2xl mb-3 text-center">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">
+                          Legenda da Imagem (Fixa — vinculada ao local)
+                        </p>
+                        <p className="text-center font-bold text-xs sm:text-sm h-9 flex items-center justify-center border border-slate-200 rounded-md bg-white dark:bg-slate-900 dark:border-slate-700">
+                          {aerialCaptionForLocation(formData.location)}
+                        </p>
                       </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* IMAGEM AÉREA FIXA POR LOCAL (MODELO OFICIAL): inserida
-                  automaticamente conforme o local selecionado — São Luís →
-                  imagem de São Luís; Alto Alegre do Pindaré → imagem do
-                  KM 244. É FIXA e gerenciada pelo sistema: o técnico não
-                  anexa nem exclui (sem botões de ação); trocar o local no
-                  dropdown troca a imagem automaticamente. Embutida no bundle
-                  como data URI (?inline) — independe de rede/caminhos
-                  externos. As fotos reais de campo (bloco acima) permanecem
-                  independentes — adicionar/excluir/excluir legenda delas não
-                  muda este bloco. */}
-              {(() => {
-                const fixedSrc = aerialImageForLocation(formData.location)
-                if (!fixedSrc) return null
-                return (
-                  <div className="mt-4 flex flex-col items-center">
-                    <div className="w-full max-w-2xl mb-3 text-center">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">
-                        Legenda da Imagem (Fixa — vinculada ao local)
-                      </p>
-                      <p className="text-center font-bold text-xs sm:text-sm h-9 flex items-center justify-center border border-slate-200 rounded-md bg-white dark:bg-slate-900 dark:border-slate-700">
-                        {aerialCaptionForLocation(formData.location)}
-                      </p>
-                    </div>
-                    <div className="relative w-full max-w-2xl overflow-hidden rounded-lg border border-slate-300 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
-                      <img
-                        src={fixedSrc}
-                        alt={`Imagem aérea fixa do local — ${normalizeRdoLocation(formData.location) || 'Local da inspeção'}`}
-                        className="w-full h-auto max-h-[500px] object-contain mx-auto block"
-                      />
-                      <span className="absolute left-2 top-2 rounded bg-slate-950/70 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
-                        Imagem fixa —{' '}
-                        {normalizeRdoLocation(formData.location) || 'Local da inspeção'}
-                      </span>
+                      <div className="relative w-full max-w-2xl overflow-hidden rounded-lg border border-slate-300 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
+                        <img
+                          src={fixedSrc}
+                          alt={`Imagem aérea fixa do local — ${normalizeRdoLocation(formData.location) || 'Local da inspeção'}`}
+                          className="w-full h-auto max-h-[500px] object-contain mx-auto block"
+                        />
+                        <span className="absolute left-2 top-2 rounded bg-slate-950/70 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
+                          Imagem fixa —{' '}
+                          {normalizeRdoLocation(formData.location) || 'Local da inspeção'}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 )
@@ -3971,23 +3756,19 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
   // data URI (?inline) — nenhuma URL externa, nenhum caminho relativo (o
   // popup de impressão roda em about:blank). Escolhida pela localidade do
   // RDO (São Luís → imagem de São Luís; Alto Alegre do Pindaré → KM 244).
-  // SEMPRE renderizada na Página 1, independente da foto de campo anexada —
-  // que permanece totalmente independente.
+  // SEMPRE renderizada na Página 1 — é a ÚNICA figura de localização: o bloco
+  // da foto de campo anexada manualmente foi removido (v0.0.314).
   const normalizedLoc = normalizeRdoLocation(report.location)
   const aerialSrc = aerialImageForLocation(report.location)
   const aerialCaption = aerialCaptionForLocation(report.location)
-  // AJUSTE VISUAL: a figura fixa deve aproveitar ao máximo a área restante da
-  // Página 1. Sem foto de campo na descrição, a altura máxima sobe de 78mm
-  // para 145mm (largura continua limitada à área útil da caixa); com foto de
-  // campo presente mantém 78mm para não alterar a paginação do relatório. A
-  // moldura agora "abraça" a imagem (inline-block sem altura fixa — sem faixa
-  // em branco interna) e a imagem usa max-width/max-height com width/height
+  // AJUSTE VISUAL (regra da v0.0.313 mantida): sem fotos de campo anexadas, a
+  // altura máxima da figura fixa é 145mm (largura limitada à área útil da
+  // caixa, máx. 175mm); COM fotos de campo presentes mantém 78mm para não
+  // alterar a paginação do relatório. A moldura "abraça" a imagem (inline-block
+  // sem altura fixa) e a imagem usa max-width/max-height com width/height
   // auto: proporcional, sem distorção e sem corte.
-  const hasFieldPhotoForSizing = !!(
-    report.fieldPhoto &&
-    (report.fieldPhoto.dataUrl || report.fieldPhoto.image)
-  )
-  const aerialMaxHeight = hasFieldPhotoForSizing ? '78mm' : '145mm'
+  const hasFieldPhotosForSizing = !!(report.photos && report.photos.length > 0)
+  const aerialMaxHeight = hasFieldPhotosForSizing ? '78mm' : '145mm'
   const aerialHtml = aerialSrc
     ? `
     <div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">
@@ -3998,34 +3779,9 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
     </div>`
     : ''
 
-  // Field/Inspection Photo HTML for Section 2 (exact official EPA PDF model: centered caption on top, centered full-width image below)
-  let fieldPhotoHtml = ''
-  if (report.fieldPhoto && (report.fieldPhoto.dataUrl || report.fieldPhoto.image)) {
-    // Origem SEMPRE pbAbsoluteFileOrigin (a mesma da tela) — nunca
-    // window.location.origin, que aponta para o host estático onde
-    // /api/files/ não existe. A foto é baixada e INCORPORADA como data URI
-    // antes do HTML (fetchAsDataUri): '' em falha = célula vazia com legenda.
-    const fieldSrc = await fetchAsDataUri(
-      report.fieldPhoto.dataUrl ||
-        (report.fieldPhoto.image?.startsWith('http')
-          ? report.fieldPhoto.image
-          : pbPhotoFileUrl(report.fieldPhoto.id, report.fieldPhoto.image)),
-    )
-    const fieldCaption =
-      report.fieldPhoto.caption || 'Figura 01 – Mapa de localização da área de interesse.'
-
-    // Sem arquivo (rascunho ainda não sincronizado): bloco vazio com a legenda —
-    // nunca placeholder externo.
-    fieldPhotoHtml = `
-    <div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">
-      <p style="margin:0 0 8px 0;text-align:center;font-size:11px;font-weight:bold;color:#000;">${fieldCaption}</p>
-      <div style="display:inline-block;width:100%;max-width:680px;text-align:center;">
-        <div style="height:78mm;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid #000;">
-          ${fieldSrc ? `<img src="${fieldSrc}" style="max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" alt="${fieldCaption}" />` : ''}
-        </div>
-      </div>
-    </div>`
-  }
+  // Foto de campo anexada manualmente REMOVIDA do PDF (v0.0.314): a imagem de
+  // localização é exclusivamente a figura fixa por local (aerialHtml). As
+  // fotos dos serviços executados continuam na própria grade de fotos.
 
   const rdoNumStr = `RDO ${String(report.number).padStart(2, '0')} – ${report.location || 'Açailândia - MA'}`
   const activityValue = report.activityTitle?.trim() || 'Tamponamento de poços – Açailândia - MA'
@@ -4407,7 +4163,6 @@ async function generateLocalPdfPrint(report: OfflineRdoItem) {
         <div class="official-banner">DESCRIÇÃO DA ATIVIDADE</div>
         <div class="official-box">
           <div style="white-space:pre-wrap;">${report.activityDescription || 'No dia de hoje, a equipe da EPA Engenharia realizou atividades de tamponamento na área.'}</div>
-          ${fieldPhotoHtml}
           ${aerialHtml}
         </div>
       </div>
