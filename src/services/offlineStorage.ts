@@ -595,23 +595,43 @@ export const offlineStorage = {
     return { discardedRdos, discardedSheets, discardedProjects }
   },
 
+  /**
+   * Purga de zeragem operacional com comportamento FAIL-SAFE (obrigatório).
+   *
+   * Princípio: NUNCA interpretar falha de rede/autenticação/resposta incompleta como
+   * "backend zerado". O descarte de registros sincronizados do cache local só é
+   * permitido quando o chamador comprova que consultou o servidor com SUCESSO
+   * (serverCheckOk) — seja via contagem/ids completos, seja item a item.
+   *
+   * Garantias:
+   * - serverCheckOk=false (ou ausente) ⇒ a rotina NÃO descarta nada.
+   * - Uma verificação (RDOs OU Planilhas) que falhou aborta a purga DOS DOIS tipos.
+   * - Itens pendentes (pending_create/pending_update/conflict) e falhas ainda com
+   *   tentativas restantes são INTOCÁVEIS em qualquer cenário (inalterado).
+   * - Item synced só é descartado se: timestamp ≤ wipeTimestamp OU id confirmado
+   *   ausente do servidor (knownServerIds com verificação bem-sucedida).
+   */
   async purgePreWipeOperationalData(
     wipeTimestamp: number,
     options?: {
+      /** FAIL-SAFE: só pode ser true quando o chamador acabou de CONSULTAR o servidor com sucesso. */
+      serverCheckOk?: boolean
       purgeAllSynced?: boolean
       knownServerRdoIds?: Set<string>
       knownServerSheetIds?: Set<string>
       forcePurgeAll?: boolean
     },
-  ): Promise<{ purgedRdos: number; purgedSheets: number }> {
-    // CORREÇÃO 2 (fail-safe): sem referência temporal de servidor válida, o purge
-    // NÃO apaga nada — nunca confiar no relógio do dispositivo.
+  ): Promise<{ purgedRdos: number; purgedSheets: number; aborted?: boolean }> {
+    // FAIL-SAFE 1: sem verificação de servidor bem-sucedida, o purge NÃO apaga nada.
+    // Isso cobre rede fora/timeout/broken pipe/resposta incompleta/erro de auth:
+    // o chamador não chega aqui com serverCheckOk=true nesses casos (ver chamadores).
     const isFiniteWipe = Number.isFinite(wipeTimestamp) && wipeTimestamp > 0
-    if (!isFiniteWipe && !options?.forcePurgeAll) {
+    if (!isFiniteWipe || (!options?.serverCheckOk && !options?.forcePurgeAll)) {
       console.warn(
-        '[purgePreWipeOperationalData] wipeTimestamp inválido/ausente — purge abortado (fail-safe).',
+        '[purgePreWipeOperationalData] purge ABORTADO (fail-safe): sem confirmação válida do servidor ' +
+          '(serverCheckOk) ou wipeTimestamp inválido — nenhum registro local foi descartado.',
       )
-      return { purgedRdos: 0, purgedSheets: 0 }
+      return { purgedRdos: 0, purgedSheets: 0, aborted: true }
     }
 
     const [rdos, sheets] = await Promise.all([this.getAllRdos(), this.getAllFieldSheets()])
@@ -627,11 +647,10 @@ export const offlineStorage = {
       }
 
       // Data de referência do item: timestamp numérico de lastModified ou serverUpdatedAt
-      // CORREÇÃO 2: QUALQUER item pendente (pending_create/pending_update/conflict/failed sem
+      // QUALQUER item pendente (pending_create/pending_update/conflict/failed sem
       // limite de tentativas) é INTOCÁVEL pelo purge, INDEPENDENTE de timestamp — o relógio do
       // dispositivo pode estar atrasado e faria isPendingPostWipe classificar pendências
       // novas como "pré-zeragem", apagando dados nunca enviados ao servidor.
-      const UNTOUCHABLE_STATUSES = ['pending_create', 'pending_update', 'conflict']
       const isUntouchable =
         UNTOUCHABLE_STATUSES.includes(r.syncStatus) ||
         (r.syncStatus === 'failed' && (r.syncAttempts || 0) < 3) ||
@@ -650,7 +669,7 @@ export const offlineStorage = {
       const isOlderThanWipe = itemTimestamp <= wipeTimestamp
       const notOnServer = options?.knownServerRdoIds
         ? !options.knownServerRdoIds.has(r.id)
-        : options?.purgeAllSynced
+        : options?.purgeAllSynced === true
 
       if (isOlderThanWipe || notOnServer) {
         await this.deleteRdo(r.id)
@@ -684,7 +703,7 @@ export const offlineStorage = {
       const isOlderThanWipe = itemTimestamp <= wipeTimestamp
       const notOnServer = options?.knownServerSheetIds
         ? !options.knownServerSheetIds.has(s.id)
-        : options?.purgeAllSynced
+        : options?.purgeAllSynced === true
 
       if (isOlderThanWipe || notOnServer) {
         await this.deleteFieldSheet(s.id)

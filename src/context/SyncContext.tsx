@@ -366,23 +366,44 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           wipeTimestamp = new Date(wipeSetting.value).getTime()
         }
 
-        // Consultar contagem no servidor para detectar backend zerado
+        // FAIL-SAFE (correção da purga): consultar contagem no servidor para detectar
+        // backend zerado. Qualquer falha (rede, timeout, resposta incompleta, erro de
+        // autenticação) ABORTA a purga — nunca interpretar erro como contagem zero.
+        let serverCheckOk = false
         let serverRdoCount = 0
         let serverSheetCount = 0
         try {
           const rdoRes = await pb.collection('reports_rdo').getList(1, 1, { fields: 'id' })
-          serverRdoCount = rdoRes.totalItems
+          if (rdoRes && typeof rdoRes.totalItems === 'number') {
+            serverRdoCount = rdoRes.totalItems
+          } else {
+            throw new Error('Resposta incompleta na contagem de RDOs (sem totalItems)')
+          }
           const sheetRes = await pb.collection('field_spreadsheets').getList(1, 1, { fields: 'id' })
-          serverSheetCount = sheetRes.totalItems
+          if (sheetRes && typeof sheetRes.totalItems === 'number') {
+            serverSheetCount = sheetRes.totalItems
+          } else {
+            throw new Error('Resposta incompleta na contagem de Planilhas (sem totalItems)')
+          }
+          serverCheckOk = true
         } catch (cntErr) {
-          console.warn('Erro ao verificar contagem de registros no servidor:', cntErr)
+          console.warn(
+            'Contagem de registros no servidor falhou — purga de zeragem CANCELADA (cache local preservado):',
+            cntErr,
+          )
         }
 
-        const purgeResult = await offlineStorage.purgePreWipeOperationalData(wipeTimestamp, {
-          purgeAllSynced: serverRdoCount === 0 && serverSheetCount === 0,
-        })
+        // Fail-safe: só purga com contagem bem-sucedida. Erro ⇒ nada é descartado.
+        const purgeResult = serverCheckOk
+          ? await offlineStorage.purgePreWipeOperationalData(wipeTimestamp, {
+              serverCheckOk: true,
+              purgeAllSynced: serverRdoCount === 0 && serverSheetCount === 0,
+            })
+          : { purgedRdos: 0, purgedSheets: 0 }
 
-        localStorage.setItem('epa_last_processed_wipe', String(wipeTimestamp))
+        if (serverCheckOk) {
+          localStorage.setItem('epa_last_processed_wipe', String(wipeTimestamp))
+        }
 
         if (purgeResult.purgedRdos > 0 || purgeResult.purgedSheets > 0) {
           console.log(
@@ -2801,29 +2822,12 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     }
     ensureAuthAndResend()
 
-    // Anti-ressincronização inicial no carregamento se online
-    if (navigator.onLine && pb.authStore.isValid) {
-      const defaultWipe = new Date('2025-05-28T00:00:00Z').getTime()
-      pb.collection('system_settings')
-        .getFirstListItem('key = "last_operation_wipe_at"')
-        .then(async (setting) => {
-          const wipeTimestamp =
-            setting && setting.value ? new Date(setting.value).getTime() : defaultWipe
-          await offlineStorage.purgePreWipeOperationalData(wipeTimestamp)
-          localStorage.setItem('epa_last_processed_wipe', String(wipeTimestamp))
-          checkPending()
-        })
-        .catch(async () => {
-          await offlineStorage.purgePreWipeOperationalData(defaultWipe)
-          checkPending()
-        })
-    } else {
-      // Offline fallback: purga imediatamente usando o timestamp de zeragem padrão
-      const defaultWipe = new Date('2025-05-28T00:00:00Z').getTime()
-      offlineStorage.purgePreWipeOperationalData(defaultWipe).then(() => checkPending())
-    }
-
-    // Initial check
+    // Anti-ressincronização inicial no carregamento se online.
+    // FAIL-SAFE (correção da purga): a purga só acontece dentro do syncNow, que exige
+    // contagem de servidor bem-sucedida. No carregamento (e em qualquer erro/offline)
+    // NENHUM registro local é descartado — antes, o catch consultava a purga com o
+    // timestamp padrão sem qualquer confirmação do servidor, descartando cache válido.
+    // Offline: apenas verifica pendências — cache local sempre preservado.
     checkPending()
 
     // Polling de segurança a cada ~30s quando online para garantir que dados

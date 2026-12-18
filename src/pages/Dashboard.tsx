@@ -98,9 +98,11 @@ export function Dashboard({ navigate }: { navigate: (page: Page) => void }) {
           const serverRdoIds = new Set(serverRdos.map((r) => r.id))
           const serverSheetIds = new Set(serverSheets.map((s) => s.id))
 
-          // Purga registros órfãos ou pré-zeragem do IndexedDB
+          // FAIL-SAFE: a consulta acima ACABOU de ter sucesso (se falhasse, cairia no
+          // catch abaixo, que NÃO purga). Purga de registros órfãos ou pré-zeragem.
           const defaultWipe = new Date('2025-05-28T00:00:00Z').getTime()
           await offlineStorage.purgePreWipeOperationalData(defaultWipe, {
+            serverCheckOk: true,
             knownServerRdoIds: serverRdoIds,
             knownServerSheetIds: serverSheetIds,
             purgeAllSynced: serverRdos.length === 0 && serverSheets.length === 0,
@@ -142,8 +144,8 @@ export function Dashboard({ navigate }: { navigate: (page: Page) => void }) {
             'Could not fetch server counts directly, using offline cache:',
             serverFetchErr,
           )
-          const defaultWipe = new Date('2025-05-28T00:00:00Z').getTime()
-          await offlineStorage.purgePreWipeOperationalData(defaultWipe)
+          // FAIL-SAFE: consulta ao servidor FALHOU (rede/timeout/auth) — purga CANCELADA,
+          // cache local preservado. Nunca interpretar erro como backend zerado.
           const rdos = await offlineStorage.getAllRdos()
           const activeRdos = rdos.filter((r) => !r.deleted)
           setRdoCount(activeRdos.length)
@@ -159,8 +161,8 @@ export function Dashboard({ navigate }: { navigate: (page: Page) => void }) {
           setNaSheetCount(cachedNa.filter((s) => !s.archived).length)
         }
       } else {
-        const defaultWipe = new Date('2025-05-28T00:00:00Z').getTime()
-        await offlineStorage.purgePreWipeOperationalData(defaultWipe)
+        // FAIL-SAFE: modo offline — NENHUMA purga (não há confirmação do servidor).
+        // Cache local preservado integralmente, inclusive itens synced.
         const rdos = await offlineStorage.getAllRdos()
         const activeRdos = rdos.filter((r) => !r.deleted)
         setRdoCount(activeRdos.length)

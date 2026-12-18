@@ -229,9 +229,12 @@ export function FieldSpreadsheets({ query }: { query: string }) {
 
           // Purga do IndexedDB: qualquer registro pré-zeragem ou registro sincronizado que
           // não exista no servidor é removido (preservando rascunhos pendentes pós-zeragem).
+          // FAIL-SAFE: serverCheckOk=true porque a getFullList acima ACABOU de ter sucesso
+          // (se falhasse, o catch abaixo executa SEM purgar). knownServerSheetIds cobre
+          // SOMENTE Planilhas — escopo restrito ao que esta tela verificou no servidor.
           await offlineStorage.purgePreWipeOperationalData(wipeTimestamp, {
+            serverCheckOk: true,
             knownServerSheetIds: serverSheetIds,
-            purgeAllSynced: records.length === 0,
           })
 
           for (const rec of records) {
@@ -337,8 +340,8 @@ export function FieldSpreadsheets({ query }: { query: string }) {
           console.warn('Could not refresh sheets from server:', err)
         }
       } else {
-        // Modo offline: purga local para garantir que nenhum dado pré-zeragem seja exibido
-        await offlineStorage.purgePreWipeOperationalData(wipeTimestamp)
+        // Modo offline: FAIL-SAFE — NENHUMA purga (não há confirmação do servidor).
+        // Cache local preservado integralmente, inclusive itens synced.
         localSheets = await offlineStorage.getAllFieldSheets()
       }
 
