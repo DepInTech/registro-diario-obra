@@ -662,9 +662,26 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
         if (rdo.syncStatus === 'pending_create') {
           try {
-            // Atribui token de idempotência estável para o RDO offline
-            const clientToken = rdo.client_token || `rdo_${rdo.id}`
-            rdo.client_token = clientToken
+            // CORREÇÃO (sincronização RDO): atribui token de idempotência ÚNICO.
+            // Nunca derivar o token de rdo.id nem herdar o token de outro
+            // registro — token herdado/derivado de ID colide com o RDO antigo no
+            // servidor (400 no CREATE ou adoção silenciosa do registro errado).
+            const generateRdoClientToken = (): string => {
+              const uuid =
+                typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                  ? crypto.randomUUID().replace(/-/g, '')
+                  : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}${Math.random()
+                      .toString(36)
+                      .slice(2, 8)}`
+              return `rdo_${uuid}`
+            }
+            // Tokens legados no formato 'rdo_' + id de 15 chars eram derivados de
+            // ID (provisório ou de outro registro) e colidem: regenera sempre.
+            let clientToken = rdo.client_token || ''
+            if (!clientToken || /^rdo_[a-z0-9]{15}$/.test(clientToken)) {
+              clientToken = generateRdoClientToken()
+              rdo.client_token = clientToken
+            }
 
             // Idempotência: verificar se já existe no servidor com esse client_token
             let existingRecord: any = null
@@ -676,15 +693,51 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
               // não encontrado no servidor, prossegue com criação
             }
 
-            // Se já existe no servidor, vincula sem duplicar!
+            // Se já existe no servidor, vincula sem duplicar.
+            // CORREÇÃO (sincronização RDO): só adotar o registro existente quando
+            // ele é REALMENTE este RDO (mesmo projeto + data + título). Um token
+            // herdado de outro RDO colidia aqui e o app marcava 'synced' sem
+            // enviar nada — o "Enviar para aprovação" nunca chegava ao servidor.
+            // Em caso de colisão: regenera o token e cria um registro NOVO, sem
+            // sobrescrever o RDO antigo e sem descartar o conteúdo local.
             if (existingRecord) {
+              const rawReportDate = String(rdo.reportDate || '')
+              const localDateIso = rawReportDate.includes('-')
+                ? rawReportDate.slice(0, 10)
+                : String(brDateToIso(rawReportDate) || '').slice(0, 10)
+              const sameLogicalRecord =
+                String(existingRecord.project || '') === String(rdo.projectId || '') &&
+                String(existingRecord.report_date || '').slice(0, 10) === localDateIso &&
+                String(existingRecord.activity_title || '') === String(rdo.activityTitle || '')
+              if (!sameLogicalRecord) {
+                clientToken = generateRdoClientToken()
+                rdo.client_token = clientToken
+                existingRecord = null
+              }
+            }
+            if (existingRecord) {
+              const serverStatus = String(existingRecord.status || 'draft')
+              const localNeedsPush =
+                (rdo.status === 'submitted' || rdo.status === 'approved') &&
+                (serverStatus === 'draft' || serverStatus === 'returned')
               await offlineStorage.deleteRdo(rdo.id)
               rdo.id = existingRecord.id
               rdo.number = existingRecord.number
-              rdo.syncStatus = 'synced'
+              if (existingRecord.submitted_at) rdo.submittedAt = existingRecord.submitted_at
+              if (existingRecord.approved_at) rdo.approvedAt = existingRecord.approved_at
               rdo.serverUpdatedAt = existingRecord.updated
               delete rdo.syncError
               rdo.syncAttempts = 0
+              // Nunca marcar 'synced' se o servidor ainda não tem o envio para
+              // aprovação: re-enfileira como pending_update para persistir
+              // status/submitted_at no servidor com o conteúdo local (a fila não
+              // confirma sem o servidor; nada é descartado).
+              if (localNeedsPush) {
+                rdo.syncStatus = 'pending_update'
+                await offlineStorage.saveRdo(rdo)
+                continue
+              }
+              rdo.syncStatus = 'synced'
               await offlineStorage.saveRdo(rdo)
               totalSynced++
               continue
@@ -759,7 +812,24 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             const sanitizedCreatePayload = sanitizeRdoPayload(payload)
             // Garante que nenhum id provisório seja passado no create
             delete (sanitizedCreatePayload as any).id
-            const record = await pb.collection('reports_rdo').create(sanitizedCreatePayload)
+            let record: any
+            try {
+              record = await pb.collection('reports_rdo').create(sanitizedCreatePayload)
+            } catch (createErr: any) {
+              // CORREÇÃO (sincronização RDO): colisão de client_token (índice
+              // único / conflito) não pode descartar o registro — regenera o
+              // token e tenta uma única vez; demais erros seguem o fluxo
+              // normal (400/403 permanecem na fila, sem apagar dados).
+              const isTokenCollision =
+                createErr?.status === 400 &&
+                (createErr?.response?.data?.client_token ||
+                  /client_token|unique/i.test(String(createErr?.message || '')))
+              if (!isTokenCollision) throw createErr
+              const freshToken = generateRdoClientToken()
+              rdo.client_token = freshToken
+              ;(sanitizedCreatePayload as any).client_token = freshToken
+              record = await pb.collection('reports_rdo').create(sanitizedCreatePayload)
+            }
 
             // Imediatamente adota o ID oficial do servidor na ficha local, eliminando o ID provisório
             await offlineStorage.deleteRdo(oldRdoId)
