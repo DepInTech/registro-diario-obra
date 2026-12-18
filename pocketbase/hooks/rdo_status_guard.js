@@ -1,4 +1,6 @@
 // Interceptador e guardião de integridade para RDOs e Planilhas de Campo (RBAC e Status)
+// REGRA DO JSVM do PocketBase: nada pode ser declarado no top-level e referenciado
+// dentro de callbacks ("Hook scoping error") — toda lógica vai INLINE nos handlers.
 
 // 0. CREATE request guard para normalização prévia
 onRecordCreateRequest(
@@ -220,42 +222,39 @@ onRecordCreateRequest(
 //  - vindo de 'submitted' ou 'approved', o status NUNCA rebaixa silenciosamente
 //    para 'draft' (só Admin via transição explícita para 'returned').
 //  - submitted_at é limpo somente em transição explícita para 'returned'.
-function enforceRdoStatusIntegrity(e) {
-  const currentStatus = e.record.original().getString('status')
-  const nextStatus = e.record.getString('status')
-
-  if (nextStatus === 'submitted' && currentStatus !== 'submitted') {
-    if (!e.record.getString('submitted_at')) {
-      e.record.set('submitted_at', new Date().toISOString())
-    }
-  }
-  if ((currentStatus === 'submitted' || currentStatus === 'approved') && nextStatus === 'draft') {
-    // Reverte rebaixamento silencioso: mantém o status avançado do servidor
-    e.record.set('status', currentStatus)
-    if (currentStatus === 'submitted' && !e.record.getString('submitted_at')) {
-      e.record.set('submitted_at', new Date().toISOString())
-    }
-    console.warn(
-      '[rdo_status_guard] UPDATE tentou rebaixar status ' +
-        currentStatus +
-        ' -> draft (id ' +
-        e.record.id +
-        '); servidor preservou ' +
-        currentStatus,
-    )
-  }
-}
-
 onRecordUpdateRequest((e) => {
   const auth = e.auth
   if (!auth) return e.next()
   const role = auth.getString('role')
+
+  // Integridade de status do RDO (INLINE, executa para ADMIN e TÉCNICO)
+  const preStatus = e.record.original().getString('status')
+  const preNextStatus = e.record.getString('status')
+  if (preNextStatus === 'submitted' && preStatus !== 'submitted') {
+    if (!e.record.getString('submitted_at')) {
+      e.record.set('submitted_at', new Date().toISOString())
+    }
+  }
+  if ((preStatus === 'submitted' || preStatus === 'approved') && preNextStatus === 'draft') {
+    // Reverte rebaixamento silencioso: mantém o status avançado do servidor
+    e.record.set('status', preStatus)
+    if (preStatus === 'submitted' && !e.record.getString('submitted_at')) {
+      e.record.set('submitted_at', new Date().toISOString())
+    }
+    console.warn(
+      '[rdo_status_guard] UPDATE tentou rebaixar status ' +
+        preStatus +
+        ' -> draft (id ' +
+        e.record.id +
+        '); servidor preservou ' +
+        preStatus,
+    )
+  }
+
   if (role === 'admin') {
-    enforceRdoStatusIntegrity(e)
     return e.next()
   }
 
-  enforceRdoStatusIntegrity(e)
   const currentStatus = e.record.original().getString('status')
   const nextStatus = e.record.getString('status')
   const prevArchived = e.record.original().getBool('archived')
@@ -321,41 +320,40 @@ onRecordUpdateRequest((e) => {
 // 2. field_spreadsheets UPDATE guard
 // Mesmas garantias do RDO: submitted_at autoritativo e nada de rebaixamento
 // silencioso submitted/approved -> draft (vale para admin e técnico).
-function enforceSheetStatusIntegrity(e) {
-  const currentStatus = e.record.original().getString('status')
-  const nextStatus = e.record.getString('status')
-
-  if (nextStatus === 'submitted' && currentStatus !== 'submitted') {
-    if (!e.record.getString('submitted_at')) {
-      e.record.set('submitted_at', new Date().toISOString())
-    }
-  }
-  if ((currentStatus === 'submitted' || currentStatus === 'approved') && nextStatus === 'draft') {
-    e.record.set('status', currentStatus)
-    if (currentStatus === 'submitted' && !e.record.getString('submitted_at')) {
-      e.record.set('submitted_at', new Date().toISOString())
-    }
-    console.warn(
-      '[rdo_status_guard] UPDATE de planilha tentou rebaixar status ' +
-        currentStatus +
-        ' -> draft (id ' +
-        e.record.id +
-        '); servidor preservou ' +
-        currentStatus,
-    )
-  }
-}
-
+// Lógica INLINE no handler (JSVM: nada de declarações top-level em callbacks).
 onRecordUpdateRequest((e) => {
   const auth = e.auth
   if (!auth) return e.next()
   const role = auth.getString('role')
+
+  // Integridade de status da planilha (INLINE, executa para ADMIN e TÉCNICO)
+  const preStatus = e.record.original().getString('status')
+  const preNextStatus = e.record.getString('status')
+  if (preNextStatus === 'submitted' && preStatus !== 'submitted') {
+    if (!e.record.getString('submitted_at')) {
+      e.record.set('submitted_at', new Date().toISOString())
+    }
+  }
+  if ((preStatus === 'submitted' || preStatus === 'approved') && preNextStatus === 'draft') {
+    // Reverte rebaixamento silencioso: mantém o status avançado do servidor
+    e.record.set('status', preStatus)
+    if (preStatus === 'submitted' && !e.record.getString('submitted_at')) {
+      e.record.set('submitted_at', new Date().toISOString())
+    }
+    console.warn(
+      '[rdo_status_guard] UPDATE de planilha tentou rebaixar status ' +
+        preStatus +
+        ' -> draft (id ' +
+        e.record.id +
+        '); servidor preservou ' +
+        preStatus,
+    )
+  }
+
   if (role === 'admin') {
-    enforceSheetStatusIntegrity(e)
     return e.next()
   }
 
-  enforceSheetStatusIntegrity(e)
   const currentStatus = e.record.original().getString('status')
   const nextStatus = e.record.getString('status')
   const prevArchived = e.record.original().getBool('archived')
