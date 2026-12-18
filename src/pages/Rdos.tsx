@@ -2191,11 +2191,36 @@ function RdoFullPageEditor({
         try {
           const res = await fetch(exportUrl('rdo', formData.id), { headers: authHeaders() })
           if (res.ok) {
-            const html = await res.text()
+            const payload = await res.json()
+            const html: string = payload?.html || ''
+            if (!html) throw new Error('HTML vazio na resposta da exportação do servidor')
+            console.log(
+              '[RDO PDF] resposta do servidor:',
+              'pending_aerial =',
+              payload?.pending_aerial,
+              '| data URI na figura fixa =',
+              html.indexOf('data:image/png;base64') !== -1,
+              '| tamanho do HTML =',
+              html.length,
+            )
+            // CAUSA RAIZ CORRIGIDA (v0.0.315): o hook export_rdo_pdf pode não ter
+            // os bytes da figura fixa (slots system_settings epa_aerial_* vazios
+            // e $os.readFile sem a árvore do projeto). Nesses casos ele marca o
+            // src com __EPA_AERIAL_PENDING__ — o cliente substitui AQUI, antes de
+            // abrir o popup, pelo MESMO data URI embutido no bundle que a tela
+            // exibe (mesma fonte, zero rede). O bloco nunca sai vazio.
+            const aerialPending = payload?.pending_aerial === true
+            const aerialCaptionFallback: string = aerialCaptionPlaceholder(payload)
+            const htmlToPrint = aerialPending
+              ? injectAerialDataUri(html, formData.location, aerialCaptionFallback)
+              : html
+            if (htmlToPrint.indexOf('__EPA_AERIAL_PENDING__') !== -1) {
+              console.warn('[RDO PDF] marcador __EPA_AERIAL_PENDING__ persistiu após injeção')
+            }
             const popup = window.open('', '_blank')
             if (popup) {
               popup.document.open()
-              popup.document.write(html)
+              popup.document.write(htmlToPrint)
               popup.document.close()
               popup.focus()
               // Espera REAL: todas as <img> do HTML (fotos) devem carregar/decodificar
@@ -3657,6 +3682,74 @@ async function fetchAsDataUri(url: string | undefined): Promise<string> {
   } catch (_) {
     return ''
   }
+}
+
+/**
+ * Injeção da figura aérea FIXA no HTML impresso que veio do hook do servidor:
+ * substitui o marcador __EPA_AERIAL_PENDING__ pelo MESMO data URI embutido no
+ * bundle (src/lib/rdoLocationImages.ts, Vite ?inline) que a tela exibe —
+ * mesma imagem, zero rede, antes de qualquer window.print(). RDOs antigos e
+ * novos: a derivação é pelo local do registro (com fallback ao local do
+ * projeto), já existente, nada é re-persistido.
+ */
+function injectAerialDataUri(
+  html: string,
+  rawLocation?: string | null,
+  fallbackCaption?: string,
+): string {
+  if (html.indexOf(AERIAL_PENDING_TOKEN) === -1) return html
+  const dataUri = aerialImageForLocation(rawLocation || undefined)
+  if (!dataUri) {
+    // Local sem imagem mapeada: mesmo comportamento da tela (bloco oculto) —
+    // remove o bloco inteiro em vez de imprimir <img> quebrado.
+    return removeAerialPendingBlock(html)
+  }
+  const caption = fallbackCaption || aerialCaptionForLocation(rawLocation || undefined)
+  return html.split(AERIAL_PENDING_TOKEN).join(dataUri).replace(aerialCaptionRe, caption)
+}
+
+const AERIAL_PENDING_TOKEN = '__EPA_AERIAL_PENDING__'
+const AERIAL_BLOCK_OPEN =
+  '<div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">'
+
+/** Remove o bloco da figura fixa (marcador pendente) contando os <div> aninhados. */
+function removeAerialPendingBlock(html: string): string {
+  const markerAt = html.indexOf(AERIAL_PENDING_TOKEN)
+  if (markerAt === -1) return html
+  const openAt = html.lastIndexOf(AERIAL_BLOCK_OPEN, markerAt)
+  if (openAt === -1) return html
+  let depth = 0
+  let i = openAt
+  while (i < html.length) {
+    const nextOpen = html.indexOf('<div', i)
+    const nextClose = html.indexOf('</div>', i)
+    if (nextClose === -1) return html // HTML inesperado: não altera
+    if (nextOpen !== -1 && nextOpen < nextClose) {
+      depth++
+      i = nextOpen + 4
+    } else {
+      depth--
+      i = nextClose + 6
+      if (depth === 0) return html.slice(0, openAt) + html.slice(i)
+    }
+  }
+  return html
+}
+
+const aerialCaptionRe = /__EPA_AERIAL_CAPTION__/
+
+/**
+ * Legenda que o hook devolve para o cliente completar a figura fixa: se a
+ * legenda REAL vier preenchida (figuras não pendentes ou hook novo), usa-a;
+ * quando só o TOKEN existe no HTML (slot vazio no servidor), devolve '' —
+ * o injectAerialDataUri então usa a legenda oficial do bundle, idêntica à
+ * da tela. Garante legenda correta mesmo em RDOs com o hook antigo.
+ */
+function aerialCaptionPlaceholder(payload: unknown): string {
+  const p = payload as Record<string, unknown> | null
+  const real = String(p?.aerial_caption || '')
+  const token = String(p?.aerial_caption_token || '__EPA_AERIAL_CAPTION__')
+  return real === token ? '' : real || token
 }
 
 /**

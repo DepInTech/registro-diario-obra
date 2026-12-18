@@ -418,8 +418,17 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
       console.warn(
         '[export_rdo_pdf] sem imagem aérea embutida nem asset no servidor para ' +
           aerialKey +
-          ' — figura fixa omitida',
+          ' — emitindo slot pendente para injeção pelo cliente',
       )
+      // CAUSA RAIZ CORRIGIDA (v0.0.315): quando o servidor não tem os bytes
+      // (slots system_settings epa_aerial_* vazios e $os.readFile sem a árvore
+      // do projeto), o bloco NÃO é mais omitido — o PDF saía sem a figura.
+      // O hook emite o src marcador __EPA_AERIAL_PENDING__ e o cliente
+      // (Rdos.tsx handleExportPdf) o substitui, ANTES de abrir o popup de
+      // impressão, pelo MESMO data URI embutido no bundle que a tela exibe
+      // (mesma fonte, zero rede). A rota exige e.auth — só o app consome este
+      // HTML, então a injeção acontece sempre que o marcador existe.
+      aerialSrc = '__EPA_AERIAL_PENDING__'
     }
   }
 
@@ -437,12 +446,15 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
   const aerialHtml = aerialSrc
     ? `
     <div style="margin-top:14px;text-align:center;break-inside:avoid;page-break-inside:avoid;">
-      <p style="margin:0 0 8px 0;text-align:center;font-size:11px;font-weight:bold;color:#000;">${aerialCaption}</p>
+      <p style="margin:0 0 8px 0;text-align:center;font-size:11px;font-weight:bold;color:#000;">${hasAerialPending ? aerialCaptionToken : aerialCaption}</p>
       <div style="display:inline-block;max-width:100%;text-align:center;border:1px solid #000;">
-        <img src="${aerialSrc}" style="display:block;max-width:175mm;max-height:${aerialMaxHeight};width:auto;height:auto;margin:0 auto;" alt="${aerialCaption}" />
+        <img src="${aerialSrc}" style="display:block;max-width:175mm;max-height:${aerialMaxHeight};width:auto;height:auto;margin:0 auto;" alt="${hasAerialPending ? aerialCaptionToken : aerialCaption}" />
       </div>
     </div>`
     : ''
+  // Sinaliza ao cliente (Rdos.tsx) que a figura fixa precisa ser completada
+  // com o data URI embutido no bundle (mesma imagem exibida na tela).
+  const aerialCaptionToken = '__EPA_AERIAL_CAPTION__'
 
   // Cabeçalho Oficial Repetido no topo de cada página (Logo + Título + Metadados)
   const pageHeaderHtml = `
@@ -886,5 +898,23 @@ routerAdd('GET', '/backend/v1/epa/export/rdo/{id}', (e) => {
   </body>
   </html>`
 
-  return e.html(200, html)
+  // CAUSA RAIZ CORRIGIDA (v0.0.315): quando o servidor não tem os bytes da
+  // figura fixa (slots epa_aerial_* vazios e $os.readFile sem a árvore do
+  // projeto), o HTML sai com o marcador __EPA_AERIAL_PENDING__ no src da
+  // <img> — o cliente o substitui pelo MESMO data URI embutido no bundle que
+  // a tela exibe, ANTES de abrir o popup de impressão. Sem este contrato, o
+  // PDF era gerado silenciosamente sem a figura (v0.0.312–314 em produção).
+  const hasPendingAerial = html.indexOf('__EPA_AERIAL_PENDING__') !== -1
+  console.log(
+    '[export_rdo_pdf] resposta: pending_aerial = ' +
+      hasPendingAerial +
+      ' — figura fixa ' +
+      (hasPendingAerial ? 'pende injeção no cliente (bundle)' : 'embutida no servidor'),
+  )
+  return e.json(200, {
+    html,
+    pending_aerial: hasPendingAerial,
+    aerial_caption: aerialCaption,
+    aerial_caption_token: aerialCaptionToken,
+  })
 })
