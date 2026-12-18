@@ -1891,16 +1891,22 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
       await checkPending()
 
-      if (totalSynced > 0) {
+      // Broadcast ao fim do ciclo também quando há só falhas: sem isso a listagem
+      // não recarrega e o badge fica congelado no estado antigo.
+      if (totalSynced > 0 || totalErrors > 0) {
         const now = new Date()
         setLastSyncTime(now)
         localStorage.setItem('epa_last_sync_time', now.toISOString())
-        backoffDelayRef.current = 0
+        // Backoff zera somente com sucesso — com falhas, o bloco de erro abaixo
+        // controla o backoff exponencial.
+        if (totalSynced > 0) {
+          backoffDelayRef.current = 0
+        }
 
         // Broadcast to all active pages (Dashboard, Rdos, FieldSpreadsheets, Projects) to revalidate server data
         window.dispatchEvent(
           new CustomEvent(SYNC_BROADCAST_EVENT, {
-            detail: { syncedCount: totalSynced, timestamp: now.getTime() },
+            detail: { syncedCount: totalSynced, errorCount: totalErrors, timestamp: now.getTime() },
           }),
         )
       }

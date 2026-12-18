@@ -319,7 +319,14 @@ export function RdosPage({ query }: { query: string }) {
                 })),
                 // fieldPhoto NÃO é mais lido do servidor (inserção manual da foto
                 // de localização foi removida — a imagem é fixa por local).
-                syncStatus: 'synced',
+                // Preservação do estado local: se o registro tem operação pendente/falhada
+                // na fila, mantém o status e o erro locais (o badge mostra 'Falha no envio'/
+                // 'Aguardando envio') em vez de forçar 'synced' só porque o servidor respondeu.
+                syncStatus:
+                  existingLocal && existingLocal.syncStatus !== 'synced'
+                    ? existingLocal.syncStatus
+                    : 'synced',
+                syncError: existingLocal ? existingLocal.syncError : undefined,
                 lastModified: new Date(rec.updated).getTime(),
                 serverUpdatedAt: rec.updated,
                 archived: Boolean(rec.archived),

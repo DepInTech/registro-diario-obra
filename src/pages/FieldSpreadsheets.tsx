@@ -322,7 +322,15 @@ export function FieldSpreadsheets({ query }: { query: string }) {
                 change_history: (rec as any).change_history || undefined,
                 area_config_snapshot: (rec as any).area_config_snapshot || undefined,
                 admin_snapshot: parsedSnapshot || existingLocal?.admin_snapshot,
-                syncStatus: 'synced',
+                // Preservação do estado local (espelho do patch em Rdos.tsx): se a
+                // planilha tem operação pendente/falhada na fila, mantém o status e o
+                // erro locais (badge 'Falha no envio'/'Aguardando envio') em vez de
+                // forçar 'synced' só porque o servidor respondeu à listagem.
+                syncStatus:
+                  existingLocal && existingLocal.syncStatus !== 'synced'
+                    ? existingLocal.syncStatus
+                    : 'synced',
+                syncError: existingLocal ? existingLocal.syncError : undefined,
                 lastModified: new Date(rec.updated).getTime(),
                 serverUpdatedAt: rec.updated,
                 archived: Boolean(rec.archived),
