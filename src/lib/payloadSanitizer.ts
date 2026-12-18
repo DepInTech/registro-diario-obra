@@ -40,8 +40,26 @@ export function sanitizeDateToIso(raw: unknown): string {
   if (!str) return ''
 
   // Se já for ISO completo com datetime (ex.: 2025-05-28T14:30:00.000Z), mantém
-  if (/^\d{4}-\d{2}-\d{2}T/.test(str)) {
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(str)) {
     return str
+  }
+
+  // ISO com T mas sem segundos (ex.: 2025-05-28T14:30) — PocketBase exige segundos
+  const isoTMatch = str.match(
+    /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/,
+  )
+  if (isoTMatch) {
+    const [, datePart, hm, secs = ':00', frac = '', zone = ''] = isoTMatch
+    return `${datePart}T${hm}${secs}${frac}${zone}`
+  }
+
+  // "YYYY-MM-DD HH:mm(:ss)" com espaço — PocketBase exige segundos
+  const isoSpaceMatch = str.match(
+    /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/,
+  )
+  if (isoSpaceMatch) {
+    const [, datePart, hm, secs = ':00', frac = '', zone = ''] = isoSpaceMatch
+    return `${datePart} ${hm}${secs}${frac}${zone}`
   }
 
   // Se for DD/MM/AAAA ou DD/MM/AAAA HH:mm
@@ -50,6 +68,11 @@ export function sanitizeDateToIso(raw: unknown): string {
     const [, d, m, y] = brMatch
     const remainder = str.slice(10).trim()
     if (remainder) {
+      const remMatch = remainder.match(/^(\d{2}:\d{2})(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)
+      if (remMatch) {
+        const [, hm, secs = ':00', frac = '', zone = ''] = remMatch
+        return `${y}-${m}-${d} ${hm}${secs}${frac}${zone}`
+      }
       return `${y}-${m}-${d} ${remainder}`
     }
     return `${y}-${m}-${d}`
@@ -57,6 +80,40 @@ export function sanitizeDateToIso(raw: unknown): string {
 
   // Fallback via brDateToIso
   return brDateToIso(str)
+=======
+/**
+ * Datas opcionais (submitted_at/approved_at/returned_at/deleted_at): NUNCA
+ * enviar ""/null/valor não-parseável — PocketBase recusa string vazia e
+ * timestamp sem segundos em campo date (400 "Failed to update record").
+ * A chave é OMITIDA do corpo (o valor atual do servidor é preservado); o
+ * servidor (guard) é quem grava/clear esses marcos em cada transição.
+ */
+function dropInvalidOptionalDateFields(
+  payload: Record<string, unknown>,
+  keys: readonly string[],
+): void {
+  for (const key of keys) {
+    if (!(key in payload)) continue
+    const value = payload[key]
+    if (value === undefined) continue
+    if (value === null || String(value).trim() === '') {
+      delete payload[key]
+      continue
+    }
+    const iso = sanitizeDateToIso(value)
+    const valid =
+      /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(iso)
+    if (!valid) {
+      delete payload[key]
+    } else {
+      payload[key] = iso
+    }
+  }
+}
+
+/**
+ * Sanitiza payload completo antes de enviar para `reports_rdo` (POST ou PATCH)
+ */
 }
 
 /**
