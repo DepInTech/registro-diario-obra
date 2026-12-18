@@ -23,7 +23,6 @@ onRecordCreateRequest(
             'approved_at',
             'returned_at',
             'deleted_at',
->>>>>>>
           ]
           for (let i = 0; i < dateKeys.length; i++) {
             const k = dateKeys[i]
@@ -53,7 +52,7 @@ onRecordCreateRequest(
             try {
               const u = $app.findRecordById('users', candidateId.trim())
               return u ? u.id : null
-            } catch {
+            } catch (err) {
               return null
             }
           }
@@ -69,11 +68,11 @@ onRecordCreateRequest(
                 'role = "technician" && active = true',
               )
               if (tech) return tech.id
-            } catch {}
+            } catch (errTech) {}
             try {
               const anyActive = $app.findFirstRecordByFilter('users', 'active = true')
               if (anyActive) return anyActive.id
-            } catch {}
+            } catch (errAny) {}
             return ''
           }
 
@@ -146,7 +145,12 @@ onRecordCreateRequest(
             // record" e o RDO fica preso na fila do tablet.
             try {
               const rawProj = e.record.getString('project')
-              if (!rawProj || rawProj.trim() === '' || rawProj.startsWith('proj_') || rawProj.startsWith('p_')) {
+              if (
+                !rawProj ||
+                rawProj.trim() === '' ||
+                rawProj.startsWith('proj_') ||
+                rawProj.startsWith('p_')
+              ) {
                 let targetProj = null
                 try {
                   targetProj = $app.findRecordById('projects', rawProj.trim())

@@ -44,7 +44,7 @@ onRecordCreateRequest(
             const sSub = sanitizeDateStr(sub)
             if (sSub !== sub) e.record.set('submitted_at', sSub)
           }
-        } catch (_) {}
+        } catch (errSub) {}
 
         try {
           const app = e.record.get('approved_at')
@@ -52,7 +52,7 @@ onRecordCreateRequest(
             const sApp = sanitizeDateStr(app)
             if (sApp !== app) e.record.set('approved_at', sApp)
           }
-        } catch (_) {}
+        } catch (errApp) {}
 
         try {
           const ret = e.record.get('returned_at')
@@ -60,7 +60,7 @@ onRecordCreateRequest(
             const sRet = sanitizeDateStr(ret)
             if (sRet !== ret) e.record.set('returned_at', sRet)
           }
-        } catch (_) {}
+        } catch (errRet) {}
 
         try {
           const del = e.record.get('deleted_at')
@@ -68,7 +68,7 @@ onRecordCreateRequest(
             const sDel = sanitizeDateStr(del)
             if (sDel !== del) e.record.set('deleted_at', sDel)
           }
-        } catch (_) {}
+        } catch (errDel) {}
 
         // Normalização de campos de texto livre da planilha de campo (se vierem como número ou objeto)
         if (collectionName === 'field_spreadsheets') {
