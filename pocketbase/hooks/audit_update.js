@@ -1,10 +1,6 @@
 onRecordAfterUpdateSuccess(
   (e) => {
     try {
-      e.next()
-    } catch (_) {}
-
-    try {
       if (!e.record) return
       const logs = $app.findCollectionByNameOrId('audit_logs')
       if (!logs) return
@@ -126,6 +122,7 @@ onRecordAfterUpdateSuccess(
     } catch (error) {
       console.warn('audit update (falha graciosa ignorada):', error)
     }
+    e.next()
   },
   'clients',
   'companies',

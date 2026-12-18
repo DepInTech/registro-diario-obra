@@ -214,12 +214,48 @@ onRecordCreateRequest(
 )
 
 // 1. reports_rdo UPDATE guard
+// GARANTIAS DE TRANSIÇÃO DE STATUS (vale para ADMIN e TÉCNICO):
+//  - submitted_at autoritativo do servidor: transição para 'submitted' SEM
+//    submitted_at no payload grava o horário do servidor (nunca fica vazio);
+//  - vindo de 'submitted' ou 'approved', o status NUNCA rebaixa silenciosamente
+//    para 'draft' (só Admin via transição explícita para 'returned').
+//  - submitted_at é limpo somente em transição explícita para 'returned'.
+function enforceRdoStatusIntegrity(e) {
+  const currentStatus = e.record.original().getString('status')
+  const nextStatus = e.record.getString('status')
+
+  if (nextStatus === 'submitted' && currentStatus !== 'submitted') {
+    if (!e.record.getString('submitted_at')) {
+      e.record.set('submitted_at', new Date().toISOString())
+    }
+  }
+  if ((currentStatus === 'submitted' || currentStatus === 'approved') && nextStatus === 'draft') {
+    // Reverte rebaixamento silencioso: mantém o status avançado do servidor
+    e.record.set('status', currentStatus)
+    if (currentStatus === 'submitted' && !e.record.getString('submitted_at')) {
+      e.record.set('submitted_at', new Date().toISOString())
+    }
+    console.warn(
+      '[rdo_status_guard] UPDATE tentou rebaixar status ' +
+        currentStatus +
+        ' -> draft (id ' +
+        e.record.id +
+        '); servidor preservou ' +
+        currentStatus,
+    )
+  }
+}
+
 onRecordUpdateRequest((e) => {
   const auth = e.auth
   if (!auth) return e.next()
   const role = auth.getString('role')
-  if (role === 'admin') return e.next()
+  if (role === 'admin') {
+    enforceRdoStatusIntegrity(e)
+    return e.next()
+  }
 
+  enforceRdoStatusIntegrity(e)
   const currentStatus = e.record.original().getString('status')
   const nextStatus = e.record.getString('status')
   const prevArchived = e.record.original().getBool('archived')
@@ -283,12 +319,43 @@ onRecordUpdateRequest((e) => {
 }, 'reports_rdo')
 
 // 2. field_spreadsheets UPDATE guard
+// Mesmas garantias do RDO: submitted_at autoritativo e nada de rebaixamento
+// silencioso submitted/approved -> draft (vale para admin e técnico).
+function enforceSheetStatusIntegrity(e) {
+  const currentStatus = e.record.original().getString('status')
+  const nextStatus = e.record.getString('status')
+
+  if (nextStatus === 'submitted' && currentStatus !== 'submitted') {
+    if (!e.record.getString('submitted_at')) {
+      e.record.set('submitted_at', new Date().toISOString())
+    }
+  }
+  if ((currentStatus === 'submitted' || currentStatus === 'approved') && nextStatus === 'draft') {
+    e.record.set('status', currentStatus)
+    if (currentStatus === 'submitted' && !e.record.getString('submitted_at')) {
+      e.record.set('submitted_at', new Date().toISOString())
+    }
+    console.warn(
+      '[rdo_status_guard] UPDATE de planilha tentou rebaixar status ' +
+        currentStatus +
+        ' -> draft (id ' +
+        e.record.id +
+        '); servidor preservou ' +
+        currentStatus,
+    )
+  }
+}
+
 onRecordUpdateRequest((e) => {
   const auth = e.auth
   if (!auth) return e.next()
   const role = auth.getString('role')
-  if (role === 'admin') return e.next()
+  if (role === 'admin') {
+    enforceSheetStatusIntegrity(e)
+    return e.next()
+  }
 
+  enforceSheetStatusIntegrity(e)
   const currentStatus = e.record.original().getString('status')
   const nextStatus = e.record.getString('status')
   const prevArchived = e.record.original().getBool('archived')

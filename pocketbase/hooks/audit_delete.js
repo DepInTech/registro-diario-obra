@@ -1,10 +1,6 @@
 onRecordAfterDeleteSuccess(
   (e) => {
     try {
-      e.next()
-    } catch (_) {}
-
-    try {
       if (!e.record) return
       const logs = $app.findCollectionByNameOrId('audit_logs')
       if (!logs) return
@@ -76,6 +72,7 @@ onRecordAfterDeleteSuccess(
     } catch (error) {
       console.warn('audit delete (falha graciosa ignorada):', error)
     }
+    e.next()
   },
   'clients',
   'companies',
